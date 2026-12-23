@@ -1,24 +1,35 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 设备设置对话框，预览客户端键位并在确认后写回模型。
  * SPDX-FileCopyrightText: (C) 2012 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2008 Volker Lanz <vl@fidra.de>
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "ComputerSettingsDialog.h"
-#include "ui_ComputerSettingsDialog.h"
+#include <array>
 
+#include <QMessageBox>
+#include <QSignalBlocker>
+
+#include "ComputerSettingsDialog.h"
+#include "common/Settings.h"
 #include "gui/config/Computer.h"
+#include "gui/widgets/NewComputerWidget.h"
+#include "ui_ComputerSettingsDialog.h"
 #include "validators/AliasValidator.h"
 #include "validators/ComputerLineNameValidator.h"
 #include "validators/ValidationError.h"
 
-#include <QMessageBox>
-
-#include <common/Settings.h>
-
 using enum ComputerConfig::SwitchCorner;
 using enum ComputerConfig::Fix;
+
+namespace {
+/// 从对话框 ui 按 KeyboardModifier 源键顺序取得下拉框，不抛异常。
+std::array<QComboBox *, static_cast<std::size_t>(KeyboardModifier::None)>
+modifierBoxes(const Ui::ComputerSettingsDialog &ui) noexcept
+{
+  return {ui.comboShift, ui.comboCtrl, ui.comboAlt, ui.comboMeta, ui.comboSuper, ui.comboAltGr};
+}
+} // namespace
 
 ComputerSettingsDialog::~ComputerSettingsDialog() = default;
 
@@ -44,12 +55,43 @@ ComputerSettingsDialog::ComputerSettingsDialog(QWidget *parent, Computer *comput
   for (int i = 0; i < m_computer->aliases().count(); i++)
     new QListWidgetItem(m_computer->aliases()[i], ui->listAliases);
 
-  ui->comboShift->setCurrentIndex(m_computer->modifier(static_cast<int>(KeyboardModifier::Shift)));
-  ui->comboCtrl->setCurrentIndex(m_computer->modifier(static_cast<int>(KeyboardModifier::Ctrl)));
-  ui->comboAlt->setCurrentIndex(m_computer->modifier(static_cast<int>(KeyboardModifier::Alt)));
-  ui->comboMeta->setCurrentIndex(m_computer->modifier(static_cast<int>(KeyboardModifier::Meta)));
-  ui->comboSuper->setCurrentIndex(m_computer->modifier(static_cast<int>(KeyboardModifier::Super)));
-  ui->comboAltGr->setCurrentIndex(m_computer->modifier(static_cast<int>(KeyboardModifier::AltGr)));
+  const auto boxes = modifierBoxes(*ui);
+  for (int i = 0; auto *box : boxes)
+    box->setCurrentIndex(m_computer->modifier(i++));
+
+#ifdef Q_OS_WIN
+  static constexpr char kManualModifier[] = "manualModifier";
+  ui->btnApplyMac->setVisible(!m_computer->isServer());
+  if (!m_computer->isServer()) {
+    // 拖放新设备时名称为本地化的占位符。已存储的同名设备仍沿用手动配置。
+    const bool placeholder = m_computer->name() == NewComputerWidget::tr("Unnamed") &&
+                             !Settings::knownComputers().contains(m_computer->name());
+    if (m_computer->isNull() || placeholder) {
+      for (auto *box : boxes) {
+        connect(box, &QComboBox::currentIndexChanged, this, [box] { box->setProperty(kManualModifier, true); });
+      }
+      // 仅预览尚未手动修改的行。信号阻断避免把自动预览标记成手动选择。
+      connect(ui->lineNameEdit, &QLineEdit::textChanged, this, [boxes](const QString &name) {
+        const auto values = Settings::computerModifiers(name);
+        for (qsizetype i = 0; auto *box : boxes) {
+          const QSignalBlocker blocker(box);
+          if (!box->property(kManualModifier).toBool())
+            box->setCurrentIndex(values.at(i));
+          ++i;
+        }
+      });
+    }
+    connect(ui->btnApplyMac, &QPushButton::clicked, this, [boxes] {
+      const auto values = Settings::macModifiers();
+      for (qsizetype i = 0; auto *box : boxes) {
+        box->setProperty(kManualModifier, true);
+        box->setCurrentIndex(values.at(i++));
+      }
+    });
+  }
+#else
+  ui->btnApplyMac->hide();
+#endif
 
   ui->chkDeadTopLeft->setChecked(m_computer->switchCorner(static_cast<int>(TopLeft)));
   ui->chkDeadTopRight->setChecked(m_computer->switchCorner(static_cast<int>(TopRight)));
@@ -82,14 +124,11 @@ void ComputerSettingsDialog::accept()
     );
     return;
   }
-  if (!ui->lblNameError->text().isEmpty()) {
+  if (!ui->lineNameEdit->hasAcceptableInput()) {
     return;
   }
 
-  m_computer->setName(ui->lineNameEdit->text());
-
-  m_computer->aliases().clear();
-
+  QStringList aliases;
   for (int i = 0; i < ui->listAliases->count(); i++) {
     QString alias(ui->listAliases->item(i)->text());
     if (alias == ui->lineNameEdit->text()) {
@@ -100,16 +139,15 @@ void ComputerSettingsDialog::accept()
       );
       return;
     }
-    if (!m_computer->aliases().contains(alias))
-      m_computer->addAlias(alias);
+    if (!aliases.contains(alias))
+      aliases.append(alias);
   }
 
-  m_computer->setModifier(KeyboardModifier::Shift, ui->comboShift->currentIndex());
-  m_computer->setModifier(KeyboardModifier::Ctrl, ui->comboCtrl->currentIndex());
-  m_computer->setModifier(KeyboardModifier::Alt, ui->comboAlt->currentIndex());
-  m_computer->setModifier(KeyboardModifier::Meta, ui->comboMeta->currentIndex());
-  m_computer->setModifier(KeyboardModifier::Super, ui->comboSuper->currentIndex());
-  m_computer->setModifier(KeyboardModifier::AltGr, ui->comboAltGr->currentIndex());
+  // 验证全部通过后再写入，首次命名的默认值不能覆盖对话框中的实际选择。
+  m_computer->setName(ui->lineNameEdit->text());
+  m_computer->aliases() = aliases;
+  for (int i = 0; auto *box : modifierBoxes(*ui))
+    m_computer->setModifier(static_cast<KeyboardModifier>(i++), box->currentIndex());
 
   m_computer->setSwitchCorner(TopLeft, ui->chkDeadTopLeft->isChecked());
   m_computer->setSwitchCorner(TopRight, ui->chkDeadTopRight->isChecked());

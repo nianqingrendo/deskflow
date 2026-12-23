@@ -365,11 +365,17 @@ private:
   public:
     ClipboardInfo() = default;
 
-  public:
+    /// 释放尚未验证或过期的内存快照，保留所有者和协议序号。无参数、无返回值，加锁失败可抛出 std::system_error。
+    void invalidate();
+
     Clipboard m_clipboard;
+    // 有效快照至少包含格式计数字段，零字节表示没有可发送的内容。
     std::string m_clipboardData;
     std::string m_clipboardOwner;
     uint32_t m_clipboardSeqNum = 0;
+#ifdef _WIN32
+    uint32_t m_windowsSequence = 0;
+#endif
   };
   // Order suggested by clang
 

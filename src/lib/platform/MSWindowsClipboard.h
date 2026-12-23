@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Windows 剪贴板访问、格式转换和读取位图前的容量检查。
  * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -8,13 +8,15 @@
 
 #pragma once
 
-#include "deskflow/IClipboard.h"
-
+#include <cstdint>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
+
+#include "deskflow/IClipboard.h"
 
 class IMSWindowsClipboardConverter;
 class IMSWindowsClipboardFacade;
@@ -23,7 +25,8 @@ class IMSWindowsClipboardFacade;
 class MSWindowsClipboard : public IClipboard
 {
 public:
-  MSWindowsClipboard(HWND window);
+  /// 为窗口 window 创建剪贴板，仅读取源可传入位图字节上限。无返回值，内存不足可抛出 std::bad_alloc。
+  explicit MSWindowsClipboard(HWND window, std::optional<uint64_t> bitmapReadLimit = std::nullopt);
   MSWindowsClipboard(HWND window, IMSWindowsClipboardFacade &facade);
   ~MSWindowsClipboard() override;
 
@@ -44,6 +47,9 @@ public:
 
   //! Test if clipboard is owned by deskflow
   static bool isOwnedByDeskflow();
+
+  /// 检查 DIB 内存句柄 bitmap 的分配大小是否在 maxBytes 之内，无效句柄返回 false，不抛出业务异常。
+  static bool isBitmapWithinLimit(HGLOBAL bitmap, uint64_t maxBytes);
 
   // IClipboard overrides
   bool empty() override;
@@ -69,6 +75,7 @@ private:
   using ConverterList = std::vector<IMSWindowsClipboardConverter *>;
 
   HWND m_window;
+  const std::optional<uint64_t> m_bitmapReadLimit;
   mutable std::mutex m_mutex;
   mutable Time m_time;
   ConverterList m_converters;

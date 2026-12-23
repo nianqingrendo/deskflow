@@ -1,5 +1,7 @@
 <RCC>
     <qresource prefix="/">
+        <file alias="update/windows">../../../deploy/windows/apply-update.ps1</file>
+        <file alias="update/mac">../../../deploy/mac/apply-update.sh</file>
         <file>icons/deskflow-dark/actions/16/configure.svg</file>
         <file>icons/deskflow-dark/actions/16/edit-copy.svg</file>
         <file>icons/deskflow-dark/actions/16/document-edit.svg</file>

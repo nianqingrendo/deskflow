@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 声明剪贴板分块的构造、传输和重组接口。
  * SPDX-FileCopyrightText: (C) 2015 - 2016 Synergy App Ltd
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 
 constexpr static auto s_clipboardChunkMetaSize = 7;
 
@@ -31,7 +32,8 @@ public:
   explicit ClipboardChunk(size_t size);
 
   static ClipboardChunk *start(ClipboardID id, uint32_t sequence, const std::string &size);
-  static ClipboardChunk *data(ClipboardID id, uint32_t sequence, const std::string &data);
+  /** 将 data 复制到带剪贴板 id 和序号 sequence 的新块。调用方持有返回值，分配失败抛出 std::bad_alloc。 */
+  static ClipboardChunk *data(ClipboardID id, uint32_t sequence, std::string_view data);
   static ClipboardChunk *end(ClipboardID id, uint32_t sequence);
 
   static TransferState assemble(

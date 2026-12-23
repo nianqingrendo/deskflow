@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 设备配置的初始化、加载与持久化。
  * SPDX-FileCopyrightText: (C) 2025 - 2026 Chris Rizzitello <sithlord48@gmail.com>
  * SPDX-FileCopyrightText: (C) 2012 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2008 Volker Lanz <vl@fidra.de>
@@ -7,10 +7,9 @@
  */
 
 #include "Computer.h"
+#include "common/Settings.h"
 #include "config/ComputerConfig.h"
-#include <common/Settings.h>
 
-using enum KeyboardModifier;
 using enum ComputerConfig::SwitchCorner;
 using enum ComputerConfig::Fix;
 
@@ -22,18 +21,12 @@ Computer::Computer(const QString &name)
 void Computer::loadSettings(QSettingsProxy &settings)
 {
   const auto name = settings.value("name").toString();
-  setName(name);
+  m_Name = name;
 
   if (name.isEmpty())
     return;
 
-  setModifier(Alt, modifierValueFromString(Settings::value(Settings::Computer::ModifierAlt.arg(name)).toString()));
-  setModifier(AltGr, modifierValueFromString(Settings::value(Settings::Computer::ModifierAltGr.arg(name)).toString()));
-  setModifier(Ctrl, modifierValueFromString(Settings::value(Settings::Computer::ModifierCtrl.arg(name)).toString()));
-  setModifier(Meta, modifierValueFromString(Settings::value(Settings::Computer::ModifierMeta.arg(name)).toString()));
-  setModifier(Shift, modifierValueFromString(Settings::value(Settings::Computer::ModifierShift.arg(name)).toString()));
-  setModifier(Super, modifierValueFromString(Settings::value(Settings::Computer::ModifierSuper.arg(name)).toString()));
-
+  loadModifiers(name);
   setSwitchCornerSize(Settings::value(Settings::Computer::SwitchCornerSize.arg(name)).toInt());
 
   m_SwitchCorners[static_cast<int>(TopLeft)] =
@@ -81,30 +74,22 @@ void Computer::saveSettings(QSettingsProxy &settings) const
       Settings::Computer::SwitchCornerBottomRight.arg(computerName), m_SwitchCorners[static_cast<int>(BottomRight)]
   );
 
-  Settings::setValue(
-      Settings::Computer::ModifierAlt.arg(computerName),
-      valueToKeyboardModifierOption(m_Modifiers.at(static_cast<qsizetype>(KeyboardModifier::Alt)))
-  );
-  Settings::setValue(
-      Settings::Computer::ModifierAltGr.arg(computerName),
-      valueToKeyboardModifierOption(m_Modifiers.at(static_cast<qsizetype>(KeyboardModifier::AltGr)))
-  );
-  Settings::setValue(
-      Settings::Computer::ModifierCtrl.arg(computerName),
-      valueToKeyboardModifierOption(m_Modifiers.at(static_cast<qsizetype>(KeyboardModifier::Ctrl)))
-  );
-  Settings::setValue(
-      Settings::Computer::ModifierMeta.arg(computerName),
-      valueToKeyboardModifierOption(m_Modifiers.at(static_cast<qsizetype>(KeyboardModifier::Meta)))
-  );
-  Settings::setValue(
-      Settings::Computer::ModifierShift.arg(computerName),
-      valueToKeyboardModifierOption(m_Modifiers.at(static_cast<qsizetype>(KeyboardModifier::Shift)))
-  );
-  Settings::setValue(
-      Settings::Computer::ModifierSuper.arg(computerName),
-      valueToKeyboardModifierOption(m_Modifiers.at(static_cast<qsizetype>(KeyboardModifier::Super)))
-  );
+  const auto &keys = Settings::Computer::ModifierKeys;
+  for (qsizetype i = 0; i < keys.size(); ++i)
+    Settings::setValue(keys.at(i).arg(computerName), valueToKeyboardModifierOption(m_Modifiers.at(i)));
+}
+
+void Computer::setName(const QString &name)
+{
+  if (isNull() && !name.isEmpty())
+    loadModifiers(name);
+  m_Name = name;
+}
+
+void Computer::loadModifiers(const QString &name)
+{
+  m_Modifiers = Settings::computerModifiers(name);
+  m_Modifiers.append(static_cast<int>(KeyboardModifier::None));
 }
 
 QString Computer::screensSection() const

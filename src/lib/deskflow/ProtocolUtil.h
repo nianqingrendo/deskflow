@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 通信消息的编码和解码接口。
  * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -65,10 +65,8 @@ public:
   static bool readf(deskflow::IStream *, const char *fmt, ...);
 
 private:
-  static void vwritef(deskflow::IStream *, const char *fmt, uint32_t size, va_list);
   static void vreadf(deskflow::IStream *, const char *fmt, va_list);
 
-  static uint32_t getLength(const char *fmt, va_list);
   static void writef(std::vector<uint8_t> &, const char *fmt, va_list);
   static uint32_t eatLength(const char **fmt);
   static void read(deskflow::IStream *, void *, uint32_t);

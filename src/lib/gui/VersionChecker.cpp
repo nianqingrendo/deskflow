@@ -1,129 +1,206 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 自维护版正式发布检查、分块下载与校验。
  * SPDX-FileCopyrightText: (C) 2012 Synergy App Ltd
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
 #include "VersionChecker.h"
 
-#include "common/Settings.h"
-#include "common/VersionInfo.h"
-
-#include <QLocale>
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QProcess>
 #include <QRegularExpression>
-#include <climits>
+#include <QStandardPaths>
+#include <QVersionNumber>
+
+#include "common/Settings.h"
+#include "common/UrlConstants.h"
+#include "common/VersionInfo.h"
+
+namespace {
+constexpr qint64 kMaxMetadata = 1024 * 1024;
+constexpr qint64 kMaxPackage = 256 * 1024 * 1024;
+constexpr qint64 kReadBuffer = 64 * 1024;
+constexpr int kTimeoutMs = 30000;
+constexpr int kHttpOk = 200;
+constexpr int kVersionSegments = 4;
+const auto kTagPrefix = QStringLiteral("df-");
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+const auto kAsset = QStringLiteral("Deskflow-win-x64-update.zip");
+#elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
+const auto kAsset = QStringLiteral("Deskflow-mac-arm64-update.zip");
+#else
+const QString kAsset;
+#endif
+} // namespace
 
 VersionChecker::VersionChecker(QObject *parent) : QObject(parent), m_network{new QNetworkAccessManager(this)}
 {
-  connect(m_network, &QNetworkAccessManager::finished, this, &VersionChecker::replyFinished, Qt::UniqueConnection);
 }
 
-void VersionChecker::checkLatest() const
+VersionChecker::Release
+VersionChecker::parseRelease(const QByteArray &json, const QString &current, const QString &asset)
 {
-  const QString url = Settings::value(Settings::Gui::UpdateCheckUrl).toString();
-  qDebug("checking for updates at: %s", qPrintable(url));
-  auto request = QNetworkRequest(url);
-  auto userAgent = QString("%1 %2 on %3").arg(kAppName, kVersion, QSysInfo::prettyProductName());
-  request.setHeader(QNetworkRequest::UserAgentHeader, userAgent);
-  request.setRawHeader("X-Deskflow-Version", kVersion);
-  request.setRawHeader("X-Deskflow-Language", qPrintable(QLocale::system().name()));
-  m_network->get(request);
+  const auto root = QJsonDocument::fromJson(json).object();
+  const auto tag = root.value("tag_name").toString();
+  if (root.value("draft").toBool(true) || root.value("prerelease").toBool(true) || !tag.startsWith(kTagPrefix))
+    return {};
+
+  const auto version = tag.mid(kTagPrefix.size());
+  const auto latest = QVersionNumber::fromString(version);
+  const auto local = QVersionNumber::fromString(current);
+  if (latest.segmentCount() != kVersionSegments || latest.toString() != version ||
+      local.segmentCount() != kVersionSegments || local.toString() != current || latest <= local)
+    return {};
+
+  Release result;
+  result.version = version;
+  if (asset.isEmpty())
+    return result;
+
+  const auto expected = kUrlReleases + QStringLiteral("/download/") + tag + "/" + asset;
+  static const QRegularExpression digestPattern(QStringLiteral(R"(\Asha256:([a-fA-F0-9]{64})\z)"));
+  const auto assets = root.value("assets").toArray();
+  for (const auto &item : assets) {
+    const auto entry = item.toObject();
+    if (entry.value("name").toString() != asset)
+      continue;
+
+    const auto digest = digestPattern.match(entry.value("digest").toString());
+    const auto size = entry.value("size").toInteger();
+    if (!result.url.isEmpty() || entry.value("state").toString() != "uploaded" ||
+        entry.value("browser_download_url").toString() != expected || size <= 0 || size > kMaxPackage ||
+        !digest.hasMatch())
+      return {};
+
+    result.url = QUrl(expected);
+    result.size = size;
+    result.sha256 = digest.captured(1).toLatin1().toLower();
+  }
+  return result.url.isEmpty() ? Release{} : result;
+}
+
+bool VersionChecker::isAssetRedirect(const QUrl &url)
+{
+  static const QRegularExpression path(QStringLiteral(R"(\A/github-production-release-asset/[0-9]+/[a-fA-F0-9-]+\z)"));
+  return url.isValid() && url.scheme() == "https" && url.authority() == "release-assets.githubusercontent.com" &&
+         !url.hasFragment() && path.match(url.path(QUrl::FullyEncoded)).hasMatch();
+}
+
+void VersionChecker::checkLatest()
+{
+  if (!m_busy && m_stagedPath.isEmpty() && Settings::value(Settings::Gui::AutoUpdateCheck).toBool())
+    request(QUrl(kUrlUpdateCheck));
+}
+
+void VersionChecker::request(const QUrl &url)
+{
+  m_busy = true;
+  QNetworkRequest request(url);
+  request.setRawHeader("User-Agent", "Deskflow-Updater");
+  request.setRawHeader("Accept-Encoding", "identity");
+  request.setTransferTimeout(kTimeoutMs);
+  request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+  request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+  request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
+  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+  request.setMaximumRedirectsAllowed(1);
+
+  auto *reply = m_network->get(request);
+  reply->setReadBufferSize(kReadBuffer);
+  connect(reply, &QNetworkReply::redirected, this, [this, reply](const QUrl &target) {
+    if (m_file.isOpen() && isAssetRedirect(target))
+      reply->redirectAllowed();
+    else
+      reply->abort();
+  });
+  connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
+    while (reply->bytesAvailable() > 0) {
+      const auto data = reply->read(kReadBuffer);
+      if (data.isEmpty() || !appendData(data)) {
+        reply->abort();
+        return;
+      }
+    }
+  });
+  connect(reply, &QNetworkReply::finished, this, [this, reply]() { replyFinished(reply); });
+}
+
+bool VersionChecker::appendData(const QByteArray &data)
+{
+  if (m_file.isOpen()) {
+    if (data.size() > m_release.size - m_file.pos() || m_file.write(data) != data.size())
+      return false;
+    m_hash.addData(data);
+  } else {
+    if (data.size() > kMaxMetadata - m_metadata.size())
+      return false;
+    m_metadata.append(data);
+  }
+  return true;
 }
 
 void VersionChecker::replyFinished(QNetworkReply *reply)
 {
-  const auto httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  if (reply->error() != QNetworkReply::NoError) {
-    qWarning("version check server error: %s", qPrintable(reply->errorString()));
-    qWarning("version check server response: %s", qPrintable(QString(reply->readAll())));
-    qWarning("error checking for updates, http status: %d", httpStatus);
-    return;
-  }
-
-  qDebug("version check server success, http status: %d", httpStatus);
-
-  const auto newestVersion = QString(reply->readAll());
   reply->deleteLater();
-  qDebug("version check response: %s", qPrintable(newestVersion));
-
-  if (newestVersion.isEmpty()) {
-    qWarning() << "version check is response is empty";
+  m_busy = false;
+  const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  const bool success = reply->error() == QNetworkReply::NoError && status == kHttpOk &&
+                       Settings::value(Settings::Gui::AutoUpdateCheck).toBool();
+  if (m_file.isOpen()) {
+    if (success && finishPackage()) {
+      Q_EMIT updateReady(m_release.version, m_stagedPath);
+    } else {
+      m_file.close();
+      m_directory.reset();
+      qWarning("更新包下载或校验失败，保留当前版本。");
+    }
     return;
   }
 
-  if (compareVersions(kVersion, newestVersion) > 0) {
-    qWarning().noquote() //
-        << QStringLiteral("current version %1 out of date, update available: %2").arg(kVersion, newestVersion);
-    Q_EMIT updateFound(newestVersion);
-  } else {
-    qDebug().noquote() << QStringLiteral("current version %1 is upto date").arg(kVersion);
+  m_release = success ? parseRelease(m_metadata, kVersion, kAsset) : Release{};
+  m_metadata.clear();
+  if (!success)
+    qWarning("无法取得正式发布信息，HTTP 状态码 %d。", status);
+  if (m_release.version.isEmpty())
+    return;
+
+  Q_EMIT updateFound(m_release.version);
+  if (!m_release.url.isEmpty()) {
+    if (openPackage())
+      request(m_release.url);
+    else
+      qWarning("无法创建更新包暂存文件，保留当前版本。");
   }
 }
 
-int VersionChecker::getStageVersion(QString stage)
+bool VersionChecker::openPackage()
 {
-  const char *stableName = "stable";
-  const char *rcName = "rc";
-  const char *betaName = "beta";
+  const auto base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+  if (base.isEmpty() || !QDir().mkpath(base))
+    return false;
 
-  // use max int for stable so it's always the highest value.
-  const int stableValue = INT_MAX;
-  const int rcValue = 2;
-  const int betaValue = 1;
-  const int otherValue = 0;
+  m_directory = std::make_unique<QTemporaryDir>(QDir(base).filePath("update-XXXXXX"));
+  if (!m_directory->isValid())
+    return false;
 
-  if (stage.isEmpty() || stage == stableName) {
-    return stableValue;
-  } else if (stage.startsWith(rcName, Qt::CaseInsensitive)) {
-    static QRegularExpression re("\\d*", QRegularExpression::CaseInsensitiveOption);
-    auto match = re.match(stage);
-    if (match.hasMatch()) {
-      // return the rc value plus the rc number (e.g. 2 + 1)
-      // this should be ok since stable is max int.
-      return rcValue + match.captured(1).toInt();
-    }
-  } else if (stage == betaName) {
-    return betaValue;
-  }
-
-  return otherValue;
+  m_hash.reset();
+  m_file.setFileName(m_directory->filePath(m_release.url.fileName()));
+  return m_file.open(QIODevice::WriteOnly | QIODevice::NewOnly);
 }
 
-int VersionChecker::compareVersions(const QString &left, const QString &right)
+bool VersionChecker::finishPackage()
 {
-  if (left.compare(right) == 0)
-    return 0; // versions are same.
+  if (!m_file.flush() || m_file.size() != m_release.size || m_hash.result().toHex() != m_release.sha256)
+    return false;
 
-  QStringList leftParts = left.split("-");
-  QStringList rightParts = right.split("-");
-
-  QString leftNumber = leftParts.at(0);
-  QString rightNumber = rightParts.at(0);
-
-  QStringList leftNumberParts = leftNumber.split(".");
-  QStringList rightNumberParts = rightNumber.split(".");
-
-  auto leftStagePart = leftParts.size() > 1 ? leftParts.at(1) : "";
-  auto rightStagePart = rightParts.size() > 1 ? rightParts.at(1) : "";
-
-  const int leftMajor = leftNumberParts.at(0).toInt();
-  const int leftMinor = leftNumberParts.at(1).toInt();
-  const int leftPatch = leftNumberParts.at(2).toInt();
-  const int leftStage = getStageVersion(leftStagePart);
-
-  const int rightMajor = rightNumberParts.at(0).toInt();
-  const int rightMinor = rightNumberParts.at(1).toInt();
-  const int rightPatch = rightNumberParts.at(2).toInt();
-  const int rightStage = getStageVersion(rightStagePart);
-
-  const bool rightWins =
-      (rightMajor > leftMajor) || ((rightMajor >= leftMajor) && (rightMinor > leftMinor)) ||
-      ((rightMajor >= leftMajor) && (rightMinor >= leftMinor) && (rightPatch > leftPatch)) ||
-      ((rightMajor >= leftMajor) && (rightMinor >= leftMinor) && (rightPatch >= leftPatch) && (rightStage > leftStage));
-
-  return rightWins ? 1 : -1;
+  m_file.close();
+  m_stagedPath = m_file.fileName();
+  // 暂存包由退出升级流程再次校验并清理，此处不解压或执行。
+  m_directory->setAutoRemove(false);
+  return true;
 }

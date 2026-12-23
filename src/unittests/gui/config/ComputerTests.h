@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 设备模型与修饰键对话框的 Qt 测试入口。
  * SPDX-FileCopyrightText: (C) 2025 Chris Rizzitello <sithlord48@gmail.com>
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
@@ -13,6 +13,10 @@ private Q_SLOTS:
   // Test are run in order top to bottom
   void initTestCase();
   void basicFunctionality();
+  void macClientCreationAndReload();
+  void manualChoicesSurviveNameChanges();
+  void presetCanBeCancelledAndEdited();
+  void serverCannotApplyPreset();
 
 private:
   inline static const QString m_settingsPath = QStringLiteral("tmp/test");

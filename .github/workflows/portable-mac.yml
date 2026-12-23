@@ -1,0 +1,178 @@
+# 在 macOS 上构建 Apple Silicon 应用，校验安装包和更新包，只保存到本次工作流。
+# SPDX-License-Identifier: MIT
+name: macOS Apple Silicon 构建
+
+on:
+  push:
+    branches: [codex/portable-settings]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      BUILD_DIR: build
+      UPDATE_ZIP: Deskflow-mac-arm64-update.zip
+      DISK_IMAGE: Deskflow-mac-arm64.dmg
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 核对构建平台和基线
+        run: |
+          set -euo pipefail
+          [[ "$(uname -m)" == arm64 ]] || { echo "构建机架构不匹配" >&2; exit 1; }
+          [[ "$(git rev-parse 'v1.27.0^{commit}')" == 081f6478e654a112168879e67a41ce7d7e4ae3af ]] ||
+            { echo "上游基线版本不匹配" >&2; exit 1; }
+          git merge-base --is-ancestor v1.27.0 HEAD
+          /bin/bash -n deploy/mac/apply-update.sh
+
+      - uses: ./.github/actions/install-dependencies
+        with:
+          qt-version: '6.11.3'
+
+      - name: 编译 macOS 14 及以上版本
+        run: |
+          set -euo pipefail
+          version="$(git describe --long --match 'v*')"
+          ssl="$(brew --prefix openssl@3)"
+          cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+            -DBUILD_OSX_BUNDLE=ON -DBUILD_INSTALLER=ON -DAPPLE_CODESIGN_DEV= \
+            -DBUILD_TESTS=ON -DSKIP_BUILD_TESTS=ON -DOPENSSL_ROOT_DIR="$ssl" \
+            -DPACKAGE_VERSION_LABEL="$version"
+          cmake --build "$BUILD_DIR" --config Release --parallel 4
+
+      - name: 运行全部单元测试
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir "$BUILD_DIR/src/unittests" --output-on-failure --no-tests=error
+
+      - name: 安装并检查 Qt 部署和临时签名
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/deskflow-install"
+          app="$stage/Deskflow.app"
+          contents="$app/Contents"
+          # deploy/mac/deploy.cmake 的安装钩子调用 macdeployqt。打包前必须核实部署结果。
+          cmake --install "$BUILD_DIR" --config Release --prefix "$stage"
+          test -f "$contents/Frameworks/QtCore.framework/QtCore"
+          test -f "$contents/PlugIns/platforms/libqcocoa.dylib"
+          for name in Deskflow deskflow-core; do
+            exe="$contents/MacOS/$name"
+            test -x "$exe"
+            [[ "$(lipo -archs "$exe")" == arm64 ]]
+            otool -L "$exe" | tee "$RUNNER_TEMP/$name.libs"
+            if grep -Eq '^[[:space:]]+/(Users|opt|usr/local|private|Volumes)/' "$RUNNER_TEMP/$name.libs"; then
+              echo "$name 引用了构建机上的外部库" >&2
+              exit 1
+            fi
+          done
+
+          # 先签名内层组件，再签名整个应用。签名仅用于完整性检查，未使用开发者证书或公证服务。
+          sign=(/usr/bin/codesign --force --sign - --timestamp=none --options runtime)
+          find "$contents/PlugIns" "$contents/Frameworks" -type f -name '*.dylib' -exec "${sign[@]}" {} +
+          for framework in "$contents/Frameworks"/*.framework; do
+            "${sign[@]}" "$framework"
+          done
+          "${sign[@]}" "$contents/MacOS/deskflow-core"
+          "${sign[@]}" "$app"
+          /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
+          /usr/bin/codesign --verify --strict "$contents/MacOS/deskflow-core"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin "$contents/MacOS/deskflow-core" --version
+
+      - name: 从同一份应用创建并校验更新包和磁盘映像
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/deskflow-install"
+          app="$stage/Deskflow.app"
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$UPDATE_ZIP"
+          ditto -x -k "dist/$UPDATE_ZIP" "$RUNNER_TEMP/unpacked"
+          codesign --verify --deep --strict "$RUNNER_TEMP/unpacked/Deskflow.app"
+          "$RUNNER_TEMP/unpacked/Deskflow.app/Contents/MacOS/deskflow-core" --version
+
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname Deskflow -srcfolder "$stage" -format UDZO "dist/$DISK_IMAGE"
+          hdiutil verify "dist/$DISK_IMAGE"
+          mount_dir="$(mktemp -d "$RUNNER_TEMP/deskflow-dmg.XXXXXXXX")"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "dist/$DISK_IMAGE"
+          trap 'hdiutil detach "$mount_dir"' EXIT
+          codesign --verify --deep --strict "$mount_dir/Deskflow.app"
+          "$mount_dir/Deskflow.app/Contents/MacOS/deskflow-core" --version
+          (cd dist && shasum -a 256 "$UPDATE_ZIP" "$DISK_IMAGE" | tee SHA256SUMS)
+
+      - name: 在临时目录验证退出更新与失败保护
+        run: |
+          set -euo pipefail
+          source deploy/mac/apply-update.sh
+          script="$(cat deploy/mac/apply-update.sh)"
+          sandbox="$(mktemp -d "$RUNNER_TEMP/deskflow-test.XXXXXXXX")"
+          mkdir "$sandbox/测试 目录"
+          target="$sandbox/测试 目录/Deskflow.app"
+          archive="$PWD/dist/$UPDATE_ZIP"
+          digest="$(shasum -a 256 < "$archive" | awk '{print $1}')"
+          ditto "$RUNNER_TEMP/unpacked/Deskflow.app" "$target"
+          check_archive "$archive"
+          check_links "$target"
+          version="$(app_version "$target")"
+          is_newer_version 1.27.0.10 1.27.0.9
+          if is_newer_version 1.27.0 1.27.0.0 || is_newer_version invalid "$version"; then
+            echo "错误接受了同版本或无效版本" >&2
+            exit 1
+          fi
+
+          # 先在两份测试目录上独立验证原子交换和原路恢复，不触碰已安装的应用。
+          mkdir "$sandbox/旧 目录" "$sandbox/新 目录"
+          touch "$sandbox/旧 目录/previous"
+          swap_apps "$sandbox/旧 目录" "$sandbox/新 目录"
+          test -e "$sandbox/新 目录/previous"
+          swap_apps "$sandbox/旧 目录" "$sandbox/新 目录"
+          test -e "$sandbox/旧 目录/previous"
+
+          # 用已正常退出的进程模拟父进程。命令行测试只检查错误日志，不显示交互式对话框。
+          /usr/bin/true &
+          ended=$!
+          wait "$ended"
+          # 按传入摘要运行完整更新脚本，预期失败，校验第二个参数中的原因和更新前版本。
+          expect_refusal() {
+            if /bin/bash -c "$script" deskflow-test "$archive" "$1" "$target" "$ended" 2>"$sandbox/error"; then
+              echo "预期拒绝的更新被安装" >&2
+              exit 1
+            fi
+            cat "$sandbox/error"
+            grep -F "$2" "$sandbox/error"
+            [[ "$(app_version "$target")" == "$version" ]]
+          }
+          expect_refusal "$(printf '%064d' 0)" "更新包摘要不匹配"
+          expect_refusal "$digest" "更新版本没有高于已安装版本"
+
+          # 用可信的已构建样本模拟旧版。遵循构建机实际系统策略，禁止跳过系统校验。
+          version=1.26.0.0
+          plutil -replace CFBundleVersion -string "$version" "$target/Contents/Info.plist"
+          codesign --force --sign - --timestamp=none --options runtime "$target"
+          [[ "$(app_version "$target")" == "$version" ]]
+          candidate="$RUNNER_TEMP/unpacked/Deskflow.app"
+          if /usr/sbin/spctl --assess --type execute "$candidate"; then
+            /bin/bash -c "$script" deskflow-test "$archive" "$digest" "$target" "$ended"
+            [[ "$(app_version "$target")" == "$(app_version "$candidate")" ]]
+            backups=("$sandbox/测试 目录"/.deskflow-update.*/Deskflow.app)
+            [[ "$(app_version "${backups[0]}")" == "$version" ]]
+          else
+            expect_refusal "$digest" "macOS 未批准此更新"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deskflow-mac-arm64
+          path: dist/
+          if-no-files-found: error

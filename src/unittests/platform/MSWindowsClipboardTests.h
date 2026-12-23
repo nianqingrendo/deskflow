@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Windows 剪贴板读写、位图大小预检和跨平台转换的测试入口。
  * SPDX-FileCopyrightText: (C) 2025 Chris Rizzitello <sithlord48@gmail.com>
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
@@ -28,6 +28,8 @@ private Q_SLOTS:
   void has_withNoFormatAdded();
   void getNonEmptyText();
   void isOwnedByDeskflow();
+  void acceptsBitmapAtReadLimit();
+  void rejectsUnavailableBitmap();
   void normalisesMalformedMacBitmap();
   void preservesHealthyMacV5Bitmap();
 

@@ -1,5 +1,6 @@
 /*
  * 通过 Qt Test 验证网络字节队列的顺序、边界、异常与相同工作负载下的耗时。
+ * SPDX-FileCopyrightText: 2026 Deskflow contributors
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 

@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 图形界面的设备模型，保存网格、修饰键和切屏选项。
  * SPDX-FileCopyrightText: (C) 2025 Chris Rizzitello <sithlord48@gmail.com>
  * SPDX-FileCopyrightText: (C) 2012 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2008 Volker Lanz <vl@fidra.de>
@@ -99,10 +99,8 @@ public:
     return m_Swapped;
   }
 
-  void setName(const QString &name)
-  {
-    m_Name = name;
-  }
+  /// 指定设备名 name，首次命名时读取键位，已有设备改名保留自定义值。无返回值，内存不足可抛出 std::bad_alloc。
+  void setName(const QString &name);
   [[nodiscard]] bool isServer() const
   {
     return m_isServer;
@@ -157,6 +155,9 @@ protected:
   }
 
 private:
+  /// 按名称 name 读取六项源键映射并保留禁用目标。无返回值，内存不足可抛出 std::bad_alloc。
+  void loadModifiers(const QString &name);
+
   QPixmap m_Pixmap = QIcon::fromTheme("video-display").pixmap(QSize(96, 96));
   QString m_Name = {};
   QStringList m_Aliases = {};

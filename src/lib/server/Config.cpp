@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 服务端的设备、键位、连接与外部配置解析。
  * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -19,11 +19,24 @@
 #include <assert.h>
 #include <cstdlib>
 #include <istream>
+#include <iterator>
 #include <ostream>
+#include <set>
 
 using namespace deskflow::string;
 
 namespace deskflow::server {
+// 源键和目标键均按 KeyboardModifier 排列，None 只能作为目标。
+static constexpr OptionID kModifierOptions[] = {
+    kOptionModifierMapForShift, kOptionModifierMapForControl, kOptionModifierMapForAlt,
+    kOptionModifierMapForMeta, kOptionModifierMapForSuper, kOptionModifierMapForAltGr
+};
+static constexpr KeyModifierID kModifierTargets[] = {
+    kKeyModifierIDShift, kKeyModifierIDControl, kKeyModifierIDAlt, kKeyModifierIDMeta,
+    kKeyModifierIDSuper, kKeyModifierIDAltGr, kKeyModifierIDNull
+};
+static_assert(std::size(kModifierOptions) == static_cast<size_t>(KeyboardModifier::None));
+
 //
 // Config
 //
@@ -88,35 +101,9 @@ bool Config::addComputer(const std::string &name)
   }
   addOption(name, kOptionComputerSwitchCorners, cornerValue);
 
-  auto altModifier = Settings::value(Settings::Computer::ModifierAlt.arg(computer)).toString();
-  if (altModifier.isEmpty())
-    altModifier = kModifierNameAlt;
-  addOption(name, kOptionModifierMapForAlt, modifierIDValueFromString(altModifier));
-
-  auto altgrModifier = Settings::value(Settings::Computer::ModifierAltGr.arg(computer)).toString();
-  if (altgrModifier.isEmpty())
-    altgrModifier = kModifierNameAltGr;
-  addOption(name, kOptionModifierMapForAltGr, modifierIDValueFromString(altgrModifier));
-
-  auto ctrlModifier = Settings::value(Settings::Computer::ModifierCtrl.arg(computer)).toString();
-  if (ctrlModifier.isEmpty())
-    ctrlModifier = kModifierNameCtrl;
-  addOption(name, kOptionModifierMapForControl, modifierIDValueFromString(ctrlModifier));
-
-  auto metaModifier = Settings::value(Settings::Computer::ModifierMeta.arg(computer)).toString();
-  if (metaModifier.isEmpty())
-    metaModifier = kModifierNameMeta;
-  addOption(name, kOptionModifierMapForMeta, modifierIDValueFromString(metaModifier));
-
-  auto shiftModifier = Settings::value(Settings::Computer::ModifierShift.arg(computer)).toString();
-  if (shiftModifier.isEmpty())
-    shiftModifier = kModifierNameShift;
-  addOption(name, kOptionModifierMapForShift, modifierIDValueFromString(shiftModifier));
-
-  auto superModifier = Settings::value(Settings::Computer::ModifierSuper.arg(computer)).toString();
-  if (superModifier.isEmpty())
-    superModifier = kModifierNameSuper;
-  addOption(name, kOptionModifierMapForSuper, modifierIDValueFromString(superModifier));
+  const auto modifiers = Settings::computerModifiers(computer);
+  for (size_t i = 0; i < std::size(kModifierOptions); ++i)
+    addOption(name, kModifierOptions[i], kModifierTargets[modifiers.at(i)]);
 
   return true;
 }
@@ -627,20 +614,45 @@ void Config::readSectionOptions(ConfigReadContext &s)
   throw ServerConfigReadException(s, "unexpected end of options section");
 }
 
+/** 从上下文 s 读取旧版客户端修饰键，仅影响本次配置。无返回值，缺少结束标记时抛出 ServerConfigReadException。 */
 void Config::readSectionScreens(ConfigReadContext &s)
 {
-  qWarning(
-  ) << "Your server config has a screen section. Screens have moved to the general config this section will not be "
-       "parsed.";
+  const bool external = Settings::value(Settings::Server::ExternalConfig).toBool();
+  if (!external)
+    qWarning() << "未启用外部配置，忽略旧版 screens 段。";
+
+  const auto host = Settings::value(Settings::Core::ComputerName).toString().toStdString();
+  auto client = m_map.end();
+  std::set<std::pair<std::string, OptionID>> applied;
   std::string line;
-  std::string screen;
   while (s.readLine(line)) {
-    // check for end of section
-    if (line == "end") {
+    if (line == "end")
       return;
+    if (!external)
+      continue;
+
+    // 仅允许已登记的客户端主名称。未知设备、别名和本机均会终止上一设备的作用域。
+    if (line.back() == ':') {
+      client = m_map.find(line.substr(0, line.size() - 1));
+      if (client != m_map.end() && CaselessCmp::equal(client->first, host))
+        client = m_map.end();
+      continue;
     }
+
+    const auto separator = line.find('=');
+    if (client == m_map.end() || separator == std::string::npos)
+      continue;
+    const auto source = modifierValueFromString(QString::fromStdString(line.substr(0, separator)).trimmed());
+    const auto target = modifierIDValueFromString(QString::fromStdString(line.substr(separator + 1)).trimmed());
+    if (source < 0 || source >= static_cast<int>(std::size(kModifierOptions)) || target < 0)
+      continue;
+
+    // 同一设备的同一修饰键只采纳首条有效映射，覆盖预载的图形界面设置。
+    const auto option = kModifierOptions[source];
+    if (applied.emplace(client->first, option).second)
+      client->second.m_options.insert_or_assign(option, target);
   }
-  throw ServerConfigReadException(s, "unexpected end of screens section");
+  throw ServerConfigReadException(s, "screens 段缺少结束标记 end");
 }
 
 void Config::readSectionLinks(ConfigReadContext &s)

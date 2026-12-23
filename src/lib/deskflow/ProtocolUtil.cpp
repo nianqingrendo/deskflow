@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 数据包编码、解析和网络字节序转换。
  * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -12,7 +12,9 @@
 #include "deskflow/ProtocolTypes.h"
 #include "io/IStream.h"
 #include <array>
-#include <iterator>
+#include <QScopeGuard>
+#include <limits>
+#include <stdexcept>
 
 #include <cstring>
 #include <vector>
@@ -61,7 +63,7 @@ void writeString(const std::string *StringData, std::vector<uint8_t> &Buffer)
   const uint32_t len = (StringData != nullptr) ? (uint32_t)StringData->size() : 0;
   writeInt(len, sizeof(len), Buffer);
   if (len != 0) {
-    std::copy(StringData->begin(), StringData->end(), std::back_inserter(Buffer));
+    Buffer.insert(Buffer.end(), StringData->begin(), StringData->end());
   }
 }
 
@@ -73,13 +75,18 @@ void ProtocolUtil::writef(deskflow::IStream *stream, const char *fmt, ...)
   assert(fmt != nullptr);
   LOG_VERBOSE("writef(%s)", fmt);
 
+  // 常见键鼠消息只分配一次。只解析一次格式，以实际编码长度为准。
+  constexpr size_t kInputMessageCapacity = 32;
+  std::vector<uint8_t> buffer;
+  buffer.reserve(kInputMessageCapacity);
   va_list args;
   va_start(args, fmt);
-  auto size = getLength(fmt, args);
-  va_end(args);
-  va_start(args, fmt);
-  vwritef(stream, fmt, size, args);
-  va_end(args);
+  const auto cleanup = qScopeGuard([&args] { va_end(args); });
+  writef(buffer, fmt, args);
+  if (buffer.size() > (std::numeric_limits<uint32_t>::max)())
+    throw std::length_error("消息超出协议允许的长度");
+  if (!buffer.empty())
+    stream->write(buffer.data(), static_cast<uint32_t>(buffer.size()));
 }
 
 bool ProtocolUtil::readf(deskflow::IStream *stream, const char *fmt, ...)
@@ -102,30 +109,6 @@ bool ProtocolUtil::readf(deskflow::IStream *stream, const char *fmt, ...)
   }
 
   return result;
-}
-
-void ProtocolUtil::vwritef(deskflow::IStream *stream, const char *fmt, uint32_t size, va_list args)
-{
-  assert(stream != nullptr);
-  assert(fmt != nullptr);
-
-  // done if nothing to write
-  if (size == 0) {
-    return;
-  }
-
-  // fill buffer
-  std::vector<uint8_t> Buffer;
-  writef(Buffer, fmt, args);
-
-  try {
-    // write buffer
-    stream->write(Buffer.data(), size);
-    LOG_VERBOSE("wrote %d bytes", size);
-  } catch (const BaseException &exception) {
-    LOG_VERBOSE("exception <%s> during wrote %d bytes into stream", exception.what(), size);
-    throw;
-  }
 }
 
 void ProtocolUtil::vreadf(deskflow::IStream *stream, const char *fmt, va_list args)
@@ -227,72 +210,6 @@ void ProtocolUtil::vreadf(deskflow::IStream *stream, const char *fmt, va_list ar
   }
 }
 
-uint32_t ProtocolUtil::getLength(const char *fmt, va_list args)
-{
-  uint32_t n = 0;
-  while (*fmt) {
-    if (*fmt == '%') {
-      // format specifier.  determine argument size.
-      ++fmt;
-      auto len = eatLength(&fmt);
-      switch (*fmt) {
-      case 'i':
-        assert(len == 1 || len == 2 || len == 4);
-        (void)va_arg(args, uint32_t);
-        break;
-
-      case 'I':
-        assert(len == 1 || len == 2 || len == 4);
-        switch (len) {
-        case 1:
-          len = (uint32_t)(va_arg(args, std::vector<uint8_t> *))->size() + 4;
-          break;
-
-        case 2:
-          len = 2 * (uint32_t)(va_arg(args, std::vector<uint16_t> *))->size() + 4;
-          break;
-
-        case 4:
-          len = 4 * (uint32_t)(va_arg(args, std::vector<uint32_t> *))->size() + 4;
-          break;
-
-        default:
-          LOG_ERR("format specifier %%I%d has invalid length", len);
-          break;
-        }
-        break;
-
-      case 's':
-        assert(len == 0);
-        len = (uint32_t)(va_arg(args, std::string *))->size() + 4;
-        break;
-
-      case 'S':
-        assert(len == 0);
-        len = va_arg(args, uint32_t) + 4;
-        break;
-
-      case '%':
-        assert(len == 0);
-        len = 1;
-        break;
-
-      default:
-        assert(0 && "invalid format specifier");
-      }
-
-      // accumulate size
-      n += len;
-      ++fmt;
-    } else {
-      // regular character
-      ++n;
-      ++fmt;
-    }
-  }
-  return n;
-}
-
 void ProtocolUtil::writef(std::vector<uint8_t> &buffer, const char *fmt, va_list args)
 {
   while (*fmt) {
@@ -349,7 +266,8 @@ void ProtocolUtil::writef(std::vector<uint8_t> &buffer, const char *fmt, va_list
         const uint32_t len = va_arg(args, uint32_t);
         const uint8_t *src = va_arg(args, uint8_t *);
         writeInt(len, sizeof(len), buffer);
-        std::copy(src, src + len, std::back_inserter(buffer));
+        if (len != 0)
+          buffer.insert(buffer.end(), src, src + len);
         break;
       }
 
@@ -374,47 +292,12 @@ void ProtocolUtil::writef(std::vector<uint8_t> &buffer, const char *fmt, va_list
 uint32_t ProtocolUtil::eatLength(const char **pfmt)
 {
   const char *fmt = *pfmt;
+  constexpr uint32_t kDecimalBase = 10;
   uint32_t n = 0;
-  for (;;) {
-    uint32_t d;
-    switch (*fmt) {
-    case '0':
-      d = 0;
-      break;
-    case '1':
-      d = 1;
-      break;
-    case '2':
-      d = 2;
-      break;
-    case '3':
-      d = 3;
-      break;
-    case '4':
-      d = 4;
-      break;
-    case '5':
-      d = 5;
-      break;
-    case '6':
-      d = 6;
-      break;
-    case '7':
-      d = 7;
-      break;
-    case '8':
-      d = 8;
-      break;
-    case '9':
-      d = 9;
-      break;
-    default:
-      *pfmt = fmt;
-      return n;
-    }
-    n = 10 * n + d;
-    ++fmt;
-  }
+  while (*fmt >= '0' && *fmt <= '9')
+    n = kDecimalBase * n + static_cast<uint32_t>(*fmt++ - '0');
+  *pfmt = fmt;
+  return n;
 }
 
 void ProtocolUtil::read(deskflow::IStream *stream, void *vbuffer, uint32_t count)

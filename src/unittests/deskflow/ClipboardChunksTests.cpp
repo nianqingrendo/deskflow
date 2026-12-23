@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 验证剪贴板分块、事件所有权、二进制编码和重组边界。
  * SPDX-FileCopyrightText: (C) 2025 Chris Rizzitello <sithlord48@gmail.com>
  * SPDX-FileCopyrightText: (C) 2015 - 2016 Synergy App Ltd
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -7,16 +7,33 @@
 
 #include "ClipboardChunksTests.h"
 
+#include "MockEventQueue.h"
 #include "deskflow/ClipboardChunk.h"
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ProtocolUtil.h"
+#include "deskflow/StreamChunker.h"
 #include "io/IStream.h"
 
 #include <algorithm>
 #include <cstring>
 #include <deque>
+#include <memory>
+#include <vector>
 
 namespace {
+
+/** 接管异步发送事件的数据块，供源数据被改写后检查。无构造参数或额外异常。 */
+class ClipboardQueue final : public MockEventQueue
+{
+public:
+  /** 接收 event 并保存其数据对象，无返回值，容器分配失败抛出 std::bad_alloc。 */
+  void addEvent(Event &&event) override
+  {
+    chunks.emplace_back(static_cast<ClipboardChunk *>(event.getDataObject()));
+  }
+
+  std::deque<std::unique_ptr<ClipboardChunk>> chunks;
+};
 
 class MemoryStream : public deskflow::IStream
 {
@@ -208,6 +225,83 @@ void ClipboardChunksTests::formatDataChunk()
   QCOMPARE(chunk->m_chunk[15], '\0');
 
   delete chunk;
+}
+
+/** 提供空内容、完整块和跨块用例。无参数、返回值或显式异常。 */
+void ClipboardChunksTests::sendOwnedChunks_data()
+{
+  constexpr int chunkSize = 512 * 1024;
+  QTest::addColumn<int>("length");
+  QTest::addColumn<int>("parts");
+  QTest::newRow("empty") << 0 << 1;
+  QTest::newRow("exact-block") << chunkSize << 1;
+  QTest::newRow("partial-tail") << chunkSize + 1 << 2;
+}
+
+/** 按 QtTest 的 length 和 parts 校验入队副本、有效前缀与三种帧。无返回值或显式异常。 */
+void ClipboardChunksTests::sendOwnedChunks()
+{
+  QFETCH(int, length);
+  QFETCH(int, parts);
+  constexpr uint32_t sequence = 17;
+  constexpr auto payloadOffset = s_clipboardChunkMetaSize - 1;
+  constexpr auto markerOffset = payloadOffset - 1;
+  constexpr auto framingChunks = 2;
+  std::string source(length, 'X');
+  if (!source.empty())
+    source.back() = '\0';
+  const auto expected = source;
+  source.append("unused");
+  const auto view = length == 0 ? std::string_view{} : std::string_view(source);
+  ClipboardQueue queue;
+  StreamChunker::sendClipboard(view, length, kClipboardClipboard, sequence, &queue, this);
+  std::fill(source.begin(), source.end(), 'Y');
+
+  QCOMPARE(queue.chunks.size(), static_cast<size_t>(parts + framingChunks));
+  const auto &start = queue.chunks.front();
+  QCOMPARE(start->m_chunk[markerOffset], ChunkType::DataStart);
+  QCOMPARE(std::string(start->m_chunk + payloadOffset, start->m_dataSize), std::to_string(length));
+  QCOMPARE(queue.chunks.back()->m_chunk[markerOffset], ChunkType::DataEnd);
+  std::string actual;
+  for (int i = 1; i <= parts; ++i) {
+    const auto &chunk = queue.chunks.at(i);
+    QCOMPARE(chunk->m_chunk[markerOffset], ChunkType::DataChunk);
+    actual.append(chunk->m_chunk + payloadOffset, chunk->m_dataSize);
+    QCOMPARE(chunk->m_chunk[payloadOffset + chunk->m_dataSize], '\0');
+  }
+  QCOMPARE(actual, expected);
+}
+
+/** 声明长度大于视图时不得发送部分消息。无参数、返回值或显式异常。 */
+void ClipboardChunksTests::sendRejectsLengthBeyondView()
+{
+  constexpr std::string_view data = "abc";
+  ClipboardQueue queue;
+  StreamChunker::sendClipboard(data, data.size() + 1, kClipboardClipboard, 0, &queue, this);
+  QVERIFY(queue.chunks.empty());
+}
+
+/** 逐字节验证整数、数组、转义符、含零字符串和原始数据后的字段。无参数、返回值或显式异常。 */
+void ClipboardChunksTests::writeProtocolFormats()
+{
+  BufferWriteStream stream;
+  ProtocolUtil::writef(&stream, "");
+  QVERIFY(stream.str().empty());
+
+  constexpr uint32_t byte = 0x81, word = 0x1234, dword = 0x89abcdef, tail = 0x5678;
+  const std::vector<uint8_t> bytes{0xff, 0x00};
+  const std::vector<uint16_t> words{0x0102, 0x8000};
+  const std::vector<uint32_t> dwords{0x11223344};
+  std::string text{'A', '\0', 'B'};
+  uint8_t raw[]{0x00, 0x80, 0xff};
+  ProtocolUtil::writef(
+      &stream, "D%1i%2i%4i%1I%2I%4I%%%s%S%2i", byte, word, dword, &bytes, &words, &dwords, &text,
+      static_cast<uint32_t>(sizeof(raw)), raw, tail
+  );
+  const auto expected = QByteArray::fromHex(
+      "44 81 1234 89abcdef 00000002 ff00 00000002 01028000 00000001 11223344 25 00000003 410042 00000003 0080ff 5678"
+  );
+  QCOMPARE(QByteArray::fromStdString(stream.str()), expected);
 }
 
 void ClipboardChunksTests::endFormatData()

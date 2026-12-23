@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- 设备设置对话框，提供修饰键、Mac 预设、切屏选项与别名编辑。 -->
 <ui version="4.0">
  <class>ComputerSettingsDialog</class>
  <widget class="QDialog" name="ComputerSettingsDialog">
@@ -415,6 +416,19 @@
             </item>
            </widget>
           </item>
+          <item row="10" column="0" colspan="2">
+           <widget class="QPushButton" name="btnApplyMac">
+            <property name="text">
+             <string>应用 Mac 键位</string>
+            </property>
+            <property name="toolTip">
+             <string>Ctrl 对应 Command，Win 对应 Control，Alt 和 Alt Gr 对应 Option。保存前仍可逐项修改。</string>
+            </property>
+            <property name="autoDefault">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
        </item>
@@ -757,6 +771,7 @@
   <tabstop>comboSuper</tabstop>
   <tabstop>comboAltGr</tabstop>
   <tabstop>comboAlt</tabstop>
+  <tabstop>btnApplyMac</tabstop>
   <tabstop>chkDeadTopLeft</tabstop>
   <tabstop>chkDeadTopRight</tabstop>
   <tabstop>sbSwitchCornerSize</tabstop>

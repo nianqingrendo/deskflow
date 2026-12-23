@@ -1,14 +1,35 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 验证剪贴板的内存读写和编码长度，并比较两种长度计算方法的耗时。
  * SPDX-FileCopyrightText: (C) 2025 Chris Rizzitello <sithlord48@gmail.com>
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2011 Nick Bolton
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "ClipboardTests.h"
+#include <cstddef>
+#include <cstdint>
+#include <string>
 
+#include "ClipboardTests.h"
 #include "deskflow/Clipboard.h"
+
+namespace {
+
+constexpr std::size_t kBitmapBytes = 8 * 1024 * 1024;
+constexpr std::size_t kSingleFormatHeaderBytes = 3 * sizeof(uint32_t);
+
+/// 在计时前给 clipboard 写入相同的 8 MiB 位图载荷。打开失败返回 false，分配或加锁失败时异常向上传递。
+bool loadBenchmarkBitmap(Clipboard &clipboard)
+{
+  if (!clipboard.open(0)) {
+    return false;
+  }
+  clipboard.add(IClipboard::Format::Bitmap, std::string(kBitmapBytes, '\0'));
+  clipboard.close();
+  return true;
+}
+
+} // namespace
 
 void ClipboardTests::initTestCase()
 {
@@ -228,6 +249,79 @@ void ClipboardTests::equalClipboards()
   clipboard2.open(0);
   QCOMPARE(clipboard2.get(IClipboard::Format::Text), kTestString1);
   clipboard2.close();
+}
+
+void ClipboardTests::marshalledSizeMatchesFormats()
+{
+  using enum IClipboard::Format;
+  Clipboard clipboard;
+  QCOMPARE(clipboard.marshalledSize(), sizeof(uint32_t));
+  QCOMPARE(clipboard.marshalledSize(), clipboard.marshall().size());
+
+  QVERIFY(clipboard.open(0));
+  clipboard.add(Text, {});
+  QCOMPARE(clipboard.marshalledSize(), kSingleFormatHeaderBytes);
+  clipboard.add(Text, kTestString1);
+  clipboard.add(HTML, kTestString2);
+  clipboard.add(Bitmap, std::string(kTestString1.size(), '\0'));
+  clipboard.close();
+  const std::string encoded = clipboard.marshall();
+  QCOMPARE(clipboard.marshalledSize(), encoded.size());
+
+  Clipboard decoded;
+  decoded.unmarshall(encoded, 0);
+  QCOMPARE(decoded.marshalledSize(), encoded.size());
+  QCOMPARE(decoded.marshall(), encoded);
+}
+
+void ClipboardTests::marshalledSizePreservesClipboardState()
+{
+  constexpr std::size_t limit = 1024;
+  constexpr IClipboard::Time timestamp = 42;
+  Clipboard clipboard;
+  QVERIFY(clipboard.open(timestamp));
+  QVERIFY(clipboard.empty());
+  std::string text(limit - kSingleFormatHeaderBytes, 'a');
+  clipboard.add(IClipboard::Format::Text, text);
+  QCOMPARE(clipboard.marshalledSize(), limit);
+  QCOMPARE(clipboard.get(IClipboard::Format::Text), text);
+
+  text.push_back('b');
+  clipboard.add(IClipboard::Format::Text, text);
+  clipboard.close();
+  QCOMPARE(clipboard.marshalledSize(), limit + 1);
+  QVERIFY(!clipboard.empty());
+  QCOMPARE(clipboard.getTime(), timestamp);
+  QCOMPARE(clipboard.marshalledSize(), limit + 1);
+  QCOMPARE(clipboard.marshall().size(), limit + 1);
+
+  QVERIFY(clipboard.open(0));
+  QVERIFY(clipboard.empty());
+  QCOMPARE(clipboard.marshalledSize(), sizeof(uint32_t));
+  QVERIFY(!clipboard.has(IClipboard::Format::Text));
+  clipboard.close();
+}
+
+void ClipboardTests::benchmarkClipboardSize()
+{
+  Clipboard clipboard;
+  QVERIFY(loadBenchmarkBitmap(clipboard));
+  std::size_t bytes = 0;
+  QBENCHMARK {
+    bytes = clipboard.marshalledSize();
+  }
+  QCOMPARE(bytes, kBitmapBytes + kSingleFormatHeaderBytes);
+}
+
+void ClipboardTests::benchmarkSerializedSize()
+{
+  Clipboard clipboard;
+  QVERIFY(loadBenchmarkBitmap(clipboard));
+  std::size_t bytes = 0;
+  QBENCHMARK {
+    bytes = clipboard.marshall().size();
+  }
+  QCOMPARE(bytes, kBitmapBytes + kSingleFormatHeaderBytes);
 }
 
 QTEST_MAIN(ClipboardTests)

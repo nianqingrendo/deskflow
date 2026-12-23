@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 配置加载、旧版迁移和客户端默认键位选择。
  * SPDX-FileCopyrightText: (C) 2025 - 2026 Chris Rizzitello <sithlord48@gmail.com>
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
@@ -144,10 +144,7 @@ void Settings::upgradeSettings()
       Computer::SwitchCornerTopLeft, Computer::SwitchCornerTopRight, Computer::SwitchCornerBottomLeft,
       Computer::SwitchCornerBottomRight
   };
-  const QStringList modifierKeys{
-      Computer::ModifierShift, Computer::ModifierCtrl, Computer::ModifierAlt, Computer::ModifierMeta,
-      Computer::ModifierSuper
-  };
+  const auto &modifierKeys = Computer::ModifierKeys;
   // 固定 1.26 的目标值顺序。最后一项表示禁用映射，不能当作 1.27 的 AltGr 来源。
   const QStringList modifierTargets{
       kModifierNameShift, kModifierNameCtrl, kModifierNameAlt, kModifierNameMeta, kModifierNameSuper, kModifierNameNone
@@ -176,7 +173,7 @@ void Settings::upgradeSettings()
     readFlags("switchCorner", cornerKeys);
 
     const int modifierCount = m_settings->beginReadArray("modifierArray");
-    for (int j = 0; j < modifierCount && j < modifierKeys.size(); ++j) {
+    for (int j = 0; j < modifierCount && j < static_cast<int>(KeyboardModifier::AltGr); ++j) {
       m_settings->setArrayIndex(j);
       bool ok = false;
       const int target = m_settings->value("modifier").toInt(&ok);
@@ -497,6 +494,46 @@ QVariant Settings::computerDefaults(const QString &key)
   if (key == "modifierSuper")
     return keyboardModifierToOption(KeyboardModifier::Super);
   return QVariant();
+}
+
+bool Settings::isMacClient(const QString &name)
+{
+#ifdef Q_OS_WIN
+  // 协议未传递系统类型。只识别完整的设备名片段，排除 machine 等相似名称。
+  static const QRegularExpression macName(
+      QStringLiteral(R"((?:^|[-_.])(?:mac(?:mini|book(?:air|pro)?|pro|studio|os)?|imac)\d*(?:$|[-_.]))"),
+      QRegularExpression::CaseInsensitiveOption
+  );
+  return macName.match(name).hasMatch() &&
+         name.compare(value(Core::ComputerName).toString(), Qt::CaseInsensitive) != 0;
+#else
+  Q_UNUSED(name)
+  return false;
+#endif
+}
+
+QList<int> Settings::macModifiers()
+{
+  using enum KeyboardModifier;
+  static const QList<int> preset{
+      static_cast<int>(Shift), static_cast<int>(Super), static_cast<int>(Alt),
+      static_cast<int>(Meta), static_cast<int>(Ctrl), static_cast<int>(Alt)
+  };
+  return preset;
+}
+
+QList<int> Settings::computerModifiers(const QString &name)
+{
+  const auto defaults = isMacClient(name) ? macModifiers() : QList<int>{};
+  QList<int> result;
+  result.reserve(Computer::ModifierKeys.size());
+  for (const auto &key : Computer::ModifierKeys) {
+    const int index = static_cast<int>(result.size());
+    const auto saved = name.isEmpty() ? QString{} : instance()->m_settings->value(key.arg(name)).toString();
+    const auto target = saved.isEmpty() ? KeyboardModifier::DefaultMod : keyboardModifierFromString(saved);
+    result.append(target == KeyboardModifier::DefaultMod ? defaults.value(index, index) : static_cast<int>(target));
+  }
+  return result;
 }
 
 QStringList Settings::knownComputers()

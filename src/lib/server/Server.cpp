@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 服务端的设备切换、输入转发和剪贴板同步。
  * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers.
  * SPDX-FileCopyrightText: (C) 2012 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -10,6 +10,7 @@
 
 #include "base/IEventQueue.h"
 #include "base/Log.h"
+#include "common/Settings.h"
 #include "deskflow/AppUtil.h"
 #include "deskflow/Computer.h"
 #include "deskflow/DeskflowException.h"
@@ -26,6 +27,7 @@
 #include "server/PrimaryClient.h"
 
 #ifdef _WIN32
+#include <qt_windows.h>
 #include <algorithm>
 #include <array>
 #endif
@@ -33,6 +35,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <utility>
 
 using namespace deskflow::server;
 
@@ -55,15 +58,10 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
 
   std::string primaryName = getName(primaryClient);
 
-  // clear clipboards
+  // 启动时只记录所有者。首次读取成功前不向新连接的设备发送空白剪贴板。
   for (auto &clipboard : m_clipboards) {
     clipboard.m_clipboardOwner = primaryName;
     clipboard.m_clipboardSeqNum = m_seqNum;
-    if (clipboard.m_clipboard.open(0)) {
-      clipboard.m_clipboard.empty();
-      clipboard.m_clipboard.close();
-    }
-    clipboard.m_clipboardData = clipboard.m_clipboard.marshall();
   }
 
   // install event handlers
@@ -460,16 +458,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
       return;
     }
 
-    // update the primary client's clipboards if we're leaving the
-    // primary computer.
-    if (m_active == m_primaryClient && m_enableClipboard) {
-      for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
-        const ClipboardInfo &clipboard = m_clipboards[id];
-        if (clipboard.m_clipboardOwner == getName(m_primaryClient)) {
-          onClipboardChanged(m_primaryClient, id, clipboard.m_clipboardSeqNum);
-        }
-      }
-    }
+    const bool leavingPrimary = m_active == m_primaryClient;
 
 #if defined(__APPLE__)
     if (dst != m_primaryClient) {
@@ -492,14 +481,23 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
     // enter new computer
     m_active->enter(x, y, m_seqNum, m_primaryClient->getToggleMask(), forScreensaver);
 
-    if (m_enableClipboard) {
-      // send the clipboard data to new active computer
+    if (m_enableClipboard && m_maximumClipboardSize != 0) {
+      // 先让光标进入目标屏幕。Windows 和 macOS 各只有一个系统剪贴板。
+      const auto primaryName = getName(m_primaryClient);
+      const bool singleClipboard = Settings::isMacClient(QString::fromStdString(getName(dst)));
       for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
-        // Hackity hackity hack
-        if (m_clipboards[id].m_clipboard.marshall().size() > (m_maximumClipboardSize * 1024)) {
+        const ClipboardInfo &clipboard = m_clipboards[id];
+        if (clipboard.m_clipboardOwner == primaryName) {
+          if (singleClipboard && id == kClipboardSelection)
+            continue;
+          if (leavingPrimary || (dst != m_primaryClient && clipboard.m_clipboardData.empty()))
+            onClipboardChanged(m_primaryClient, id, clipboard.m_clipboardSeqNum);
+        }
+        // 只使用已成功读取的快照。切屏时上限可能被调低，因此再次检查已缓存的字节数。
+        if (clipboard.m_clipboardData.empty() || clipboard.m_clipboardData.size() > getMaximumClipboardSizeBytes()) {
           continue;
         }
-        m_active->setClipboard(id, &m_clipboards[id].m_clipboard);
+        m_active->setClipboard(id, &clipboard.m_clipboard);
       }
     }
 
@@ -1124,6 +1122,10 @@ void Server::processOptions()
       }
     }
   }
+  if (!m_enableClipboard || m_maximumClipboardSize == 0) {
+    for (auto &clipboard : m_clipboards)
+      clipboard.invalidate();
+  }
   if (m_relativeMoves && !newRelativeMoves) {
     stopRelativeMoves();
   }
@@ -1189,12 +1191,7 @@ void Server::handleClipboardGrabbed(const Event &event, BaseClientProxy *grabber
   clipboard.m_clipboardOwner = getName(grabber);
   clipboard.m_clipboardSeqNum = info->m_sequenceNumber;
 
-  // clear the clipboard data (since it's not known at this point)
-  if (clipboard.m_clipboard.open(0)) {
-    clipboard.m_clipboard.empty();
-    clipboard.m_clipboard.close();
-  }
-  clipboard.m_clipboardData = clipboard.m_clipboard.marshall();
+  clipboard.invalidate();
 
   // tell all other computers to take ownership of clipboard.  tell the
   // grabber that it's clipboard isn't dirty.
@@ -1437,6 +1434,19 @@ void Server::handleLockCursorToComputerEvent(const Event &event)
   }
 }
 
+void Server::ClipboardInfo::invalidate()
+{
+  std::string{}.swap(m_clipboardData);
+#ifdef _WIN32
+  m_windowsSequence = 0;
+#endif
+  // 此处仅清除本进程的内存副本，不接触任一设备的系统剪贴板。
+  if (m_clipboard.open(0)) {
+    m_clipboard.empty();
+    m_clipboard.close();
+  }
+}
+
 void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, uint32_t seqNum)
 {
   ClipboardInfo &clipboard = m_clipboards[id];
@@ -1447,19 +1457,38 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
     return;
   }
 
-  // should be the expected client
-  assert(sender == m_clients.find(clipboard.m_clipboardOwner)->second);
+  // 同一切屏序号下可能已经换了所有者，迟到的旧正文不得覆盖它。
+  if (clipboard.m_clipboardOwner != getName(sender))
+    return;
 
-  // get data
-  sender->getClipboard(id, &clipboard.m_clipboard);
-
-  std::string data = clipboard.m_clipboard.marshall();
-  if (data.size() > m_maximumClipboardSize * 1024) {
-    LOG_WARN("not sending clipboard data, exceeds limit: %i KB", m_maximumClipboardSize);
+  if (!m_enableClipboard || m_maximumClipboardSize == 0) {
+    clipboard.invalidate();
     return;
   }
 
+#ifdef _WIN32
+  const auto sequence = sender == m_primaryClient ? GetClipboardSequenceNumber() : 0;
+  if (sequence != 0 && sequence == clipboard.m_windowsSequence && !clipboard.m_clipboardData.empty())
+    return;
+#endif
+  if (!sender->getClipboard(id, &clipboard.m_clipboard)) {
+    clipboard.invalidate();
+    LOG_DEBUG("未获取到剪贴板 %d 的有效内容，跳过同步", id);
+    return;
+  }
+
+  if (clipboard.m_clipboard.marshalledSize() > getMaximumClipboardSizeBytes()) {
+    clipboard.invalidate();
+    LOG_WARN("剪贴板 %d 超过 %zu KiB 上限，跳过同步", id, m_maximumClipboardSize);
+    return;
+  }
+
+#ifdef _WIN32
+  // 延迟渲染可能在读取期间更新序号。无法确认时下次重新读取。
+  clipboard.m_windowsSequence = sequence != 0 && sequence == GetClipboardSequenceNumber() ? sequence : 0;
+#endif
   // ignore if data hasn't changed
+  std::string data = clipboard.m_clipboard.marshall();
   if (data == clipboard.m_clipboardData) {
     LOG_DEBUG("ignored computer \"%s\" update of clipboard %d (unchanged)", clipboard.m_clipboardOwner.c_str(), id);
     return;
@@ -1467,7 +1496,7 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
 
   // got new data
   LOG_INFO("computer \"%s\" updated clipboard %d", clipboard.m_clipboardOwner.c_str(), id);
-  clipboard.m_clipboardData = data;
+  clipboard.m_clipboardData = std::move(data);
 
   // tell all clients except the sender that the clipboard is dirty
   for (ClientList::const_iterator index = m_clients.begin(); index != m_clients.end(); ++index) {

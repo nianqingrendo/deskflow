@@ -211,14 +211,13 @@ bool showUpdateCheckOption(QWidget *parent)
 {
   QMessageBox message(parent);
   message.addButton(QObject::tr("No thanks"), QMessageBox::RejectRole);
-  const auto checkButton = message.addButton(QObject::tr("Check for updates"), QMessageBox::AcceptRole);
+  const auto checkButton = message.addButton(QObject::tr("启用自动更新"), QMessageBox::AcceptRole);
   message.setText(
       QObject::tr(
-          "<p>Would you like to check for updates when %1 starts?</p>"
-          "<p>Checking for updates requires an Internet connection.</p>"
-          "<p>URL: <pre>%2</pre></p>"
-      )
-          .arg(kAppName, Settings::value(Settings::Gui::UpdateCheckUrl).toString())
+          "<p>允许 %1 在启动时及每天联网检查自维护正式版吗？</p>"
+          "<p>Windows x64 便携版和 Apple Silicon 版将自动下载、校验，并在退出时尝试安装。"
+          "系统未批准更新时保留原版。</p><pre>%2</pre>"
+      ).arg(kAppName, kUrlUpdateCheck)
   );
 
   message.exec();

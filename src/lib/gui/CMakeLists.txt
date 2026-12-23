@@ -28,6 +28,7 @@ add_library(${target} STATIC
   MainWindow.ui
   Messages.cpp
   Messages.h
+  SharedFolder.h
   StyleUtils.h
   TlsUtility.cpp
   TlsUtility.h

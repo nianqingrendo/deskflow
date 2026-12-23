@@ -81,7 +81,7 @@
        <item>
         <widget class="QCheckBox" name="cbAutoUpdate">
          <property name="text">
-          <string>Check for updates on startup</string>
+          <string>检查自维护正式版，自动下载校验，退出时更新</string>
          </property>
         </widget>
        </item>

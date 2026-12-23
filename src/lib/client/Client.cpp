@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 管理客户端与服务端的连接、输入事件和剪贴板同步。
  * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016, 2026 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -34,6 +34,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 //
 // Client
@@ -253,14 +254,14 @@ void Client::setClipboard(ClipboardID id, const IClipboard *clipboard)
 {
   m_computer->setClipboard(id, clipboard);
   m_ownClipboard[id] = false;
-  m_sentClipboard[id] = false;
+  resetClipboardCache(id);
 }
 
 void Client::grabClipboard(ClipboardID id)
 {
   m_computer->grabClipboard(id);
   m_ownClipboard[id] = false;
-  m_sentClipboard[id] = false;
+  resetClipboardCache(id);
 }
 
 void Client::setClipboardDirty(ClipboardID, bool)
@@ -358,6 +359,13 @@ void Client::setOptions(const OptionsList &options)
     LOG_INFO("clipboard sharing is disabled because the server set the maximum clipboard size to 0");
   }
 
+  // 禁用共享或调低上限时立即释放不再适用的去重缓存，不影响系统剪贴板。
+  for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
+    if (!m_enableClipboard || m_dataClipboard[id].size() > getMaximumClipboardReceiveSizeBytes()) {
+      resetClipboardCache(id);
+    }
+  }
+
   m_computer->setOptions(options);
 }
 
@@ -371,6 +379,13 @@ void Client::saveRelativeRestorePosition()
 std::string Client::getName() const
 {
   return m_name;
+}
+
+void Client::resetClipboardCache(ClipboardID id) noexcept
+{
+  m_sentClipboard[id] = false;
+  m_timeClipboard[id] = 0;
+  std::string{}.swap(m_dataClipboard[id]);
 }
 
 void Client::sendClipboard(ClipboardID id)
@@ -387,23 +402,28 @@ void Client::sendClipboard(ClipboardID id)
   if (clipboard.open(m_timeClipboard[id])) {
     clipboard.close();
   }
-  m_computer->getClipboard(id, &clipboard);
+  if (!m_computer->getClipboard(id, &clipboard)) {
+    resetClipboardCache(id);
+    LOG_DEBUG("未获取到剪贴板 %d 的有效内容，跳过同步", id);
+    return;
+  }
 
   // check time
   if (m_timeClipboard[id] == 0 || clipboard.getTime() != m_timeClipboard[id]) {
-    // marshall the data
-    std::string data = clipboard.marshall();
-    if (data.size() >= m_maximumClipboardSize * 1024) {
-      LOG_WARN("not sending clipboard data, exceeds limit: %zu KB", m_maximumClipboardSize);
+    // 与接收端一致，只有完整传输长度超过上限时才拒绝，避免为超限内容分配序列化缓冲区。
+    if (clipboard.marshalledSize() > getMaximumClipboardReceiveSizeBytes()) {
+      resetClipboardCache(id);
+      LOG_WARN("剪贴板 %d 超过 %zu KiB 上限，跳过同步", id, m_maximumClipboardSize);
       return;
     }
 
+    std::string data = clipboard.marshall();
     // save new time
     m_timeClipboard[id] = clipboard.getTime();
     // save and send data if different or not yet sent
     if (!m_sentClipboard[id] || data != m_dataClipboard[id]) {
       m_sentClipboard[id] = true;
-      m_dataClipboard[id] = data;
+      m_dataClipboard[id] = std::move(data);
       m_server->onClipboardChanged(id, &clipboard);
     }
   }
@@ -575,8 +595,7 @@ void Client::handleConnected()
   // reset clipboard state
   for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
     m_ownClipboard[id] = false;
-    m_sentClipboard[id] = false;
-    m_timeClipboard[id] = 0;
+    resetClipboardCache(id);
   }
 }
 
@@ -654,8 +673,7 @@ void Client::handleClipboardGrabbed(const Event &event)
 
   // we now own the clipboard and it has not been sent to the server
   m_ownClipboard[info->m_id] = true;
-  m_sentClipboard[info->m_id] = false;
-  m_timeClipboard[info->m_id] = 0;
+  resetClipboardCache(info->m_id);
 
   // if we're not the active computer then send the clipboard now,
   // otherwise we'll wait until we leave.

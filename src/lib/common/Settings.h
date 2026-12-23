@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 应用、客户端和键位配置的读写接口。
  * SPDX-FileCopyrightText: (C) 2025 - 2026 Chris Rizzitello <sithlord48@gmail.com>
  * SPDX-FileCopyrightText: (C) 2016 - 2025 Synergy App Ltd
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -136,6 +136,10 @@ public:
     inline static const auto ModifierMeta = QStringLiteral("computer_%1/modifierMeta");
     inline static const auto ModifierShift = QStringLiteral("computer_%1/modifierShift");
     inline static const auto ModifierSuper = QStringLiteral("computer_%1/modifierSuper");
+    // 与 KeyboardModifier 的六个源键一一对应，None 只作为目标。
+    inline static const QStringList ModifierKeys{
+        ModifierShift, ModifierCtrl, ModifierAlt, ModifierMeta, ModifierSuper, ModifierAltGr
+    };
     inline static const auto SwitchCornerSize = QStringLiteral("computer_%1/switchCornerSize");
     inline static const auto SwitchCornerTopLeft = QStringLiteral("computer_%1/switchCornerTopLeft");
     inline static const auto SwitchCornerTopRight = QStringLiteral("computer_%1/switchCornerTopRight");
@@ -215,6 +219,13 @@ public:
   static void removeUnknownComputers(const QStringList &knownComputers);
   static QVariant computerDefaults(const QString &key);
   static QStringList knownComputers();
+
+  /// 按名称识别 Windows 主机的远端 Mac，返回是否匹配，不抛出业务异常。
+  static bool isMacClient(const QString &name);
+  /// 无参数，按修饰键枚举顺序返回内置 Mac 预设，内存不足可能抛出 std::bad_alloc。
+  static QList<int> macModifiers();
+  /// 按设备名返回六个修饰键的实际映射，已保存的单项优先，内存不足可能抛出 std::bad_alloc。
+  static QList<int> computerModifiers(const QString &name);
 
 Q_SIGNALS:
   void settingsChanged(const QString key);

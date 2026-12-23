@@ -11,6 +11,7 @@
 #include "ui_MainWindow.h"
 
 #include "Diagnostic.h"
+#include "SharedFolder.h"
 #include "StyleUtils.h"
 
 #include "dialogs/AboutDialog.h"
@@ -35,7 +36,15 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QMenu>
@@ -43,11 +52,14 @@
 #include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QNetworkInterface>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
 #include <QScreen>
 #include <QScrollBar>
+#include <QSettings>
 
 #include <memory>
 
@@ -163,6 +175,55 @@ MainWindow::MainWindow()
   installQuitHandler([this] { return !maybeHideToTray(); });
 #endif
 }
+
+namespace {
+// 仅将已校验的本次下载交给内嵌脚本。参数为检查器，不等待安装，不抛出业务异常，启动失败时保留旧版。
+void installOnExit(const VersionChecker &checker)
+{
+  const auto archive = checker.stagedUpdatePath();
+  if (archive.isEmpty() || !Settings::value(Settings::Gui::AutoUpdateCheck).toBool())
+    return;
+
+  const auto appDir = QCoreApplication::applicationDirPath();
+  const auto pid = QString::number(QCoreApplication::applicationPid());
+  const auto digest = QString::fromLatin1(checker.stagedUpdateSha256());
+  QProcess updater;
+  updater.setWorkingDirectory(QFileInfo(archive).absolutePath());
+#if defined(Q_OS_WIN)
+  if (!QFileInfo::exists(appDir + "/settings/Deskflow.conf"))
+    return;
+  QFile script(":/update/windows");
+  if (!script.open(QIODevice::ReadOnly)) {
+    qWarning() << "无法读取内嵌的 Windows 更新脚本" << script.errorString();
+    return;
+  }
+  auto env = QProcessEnvironment::systemEnvironment();
+  env.insert("DESKFLOW_PARENT", pid);
+  env.insert("DESKFLOW_TARGET", QDir::toNativeSeparators(appDir));
+  env.insert("DESKFLOW_ARCHIVE", QDir::toNativeSeparators(archive));
+  env.insert("DESKFLOW_DIGEST", digest);
+  env.insert("DESKFLOW_VERSION", checker.stagedUpdateVersion());
+  updater.setProcessEnvironment(env);
+  updater.setProgram(env.value("SystemRoot") + "/System32/WindowsPowerShell/v1.0/powershell.exe");
+  updater.setArguments({"-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
+                        QString::fromUtf8(script.readAll())});
+#elif defined(Q_OS_MACOS)
+  QFile script(":/update/mac");
+  if (!script.open(QIODevice::ReadOnly)) {
+    qWarning() << "无法读取内嵌的 macOS 更新脚本" << script.errorString();
+    return;
+  }
+  updater.setProgram("/bin/bash");
+  updater.setArguments({"-c", QString::fromUtf8(script.readAll()), "deskflow-update", archive, digest,
+                        QDir::cleanPath(appDir + "/../.."), pid});
+#else
+  return;
+#endif
+  if (!updater.startDetached())
+    qWarning() << "无法启动退出更新，保留当前版本" << updater.errorString();
+}
+} // namespace
+
 MainWindow::~MainWindow()
 {
   // Stop network monitoring
@@ -172,6 +233,8 @@ MainWindow::~MainWindow()
 
   m_guiDupeChecker->close();
   m_coreProcess.cleanup();
+  if (m_saveOnExit)
+    installOnExit(m_versionChecker);
 }
 
 void MainWindow::restoreWindow()
@@ -303,6 +366,13 @@ void MainWindow::connectSlots()
   connect(m_statusBar, &StatusBar::requestShowMyFingerprints, this, &MainWindow::showMyFingerprint);
   connect(m_statusBar, &StatusBar::requestUpdateVersion, this, &MainWindow::openGetNewVersionUrl);
   connect(&m_versionChecker, &VersionChecker::updateFound, m_statusBar, &StatusBar::updateFound);
+  connect(&m_versionChecker, &VersionChecker::updateReady, this, [this](const QString &version, const QString &) {
+    m_trayIcon->showMessage(kAppName, tr("自维护版 %1 已下载并通过校验，将在退出时尝试安装。").arg(version));
+  });
+  auto *updateTimer = new QTimer(this);
+  connect(updateTimer, &QTimer::timeout, &m_versionChecker, &VersionChecker::checkLatest);
+  constexpr auto kCheckInterval = std::chrono::hours(24);
+  updateTimer->start(kCheckInterval);
 
   connect(m_guiDupeChecker, &QLocalServer::newConnection, this, &MainWindow::showAndActivate);
 
@@ -662,6 +732,16 @@ void MainWindow::createMenuBar()
   m_menuFile->addAction(m_actionStartCore);
   m_menuFile->addAction(m_actionRestartCore);
   m_menuFile->addAction(m_actionStopCore);
+  if (deskflow::platform::isWindows() || deskflow::platform::isMac()) {
+    m_menuFile->addSeparator();
+    m_actionOpenFolder = m_menuFile->addAction(tr("打开共享文件夹"), this, [this] { sharedFolder(false); });
+    m_actionSetFolder = m_menuFile->addAction(tr("设置共享文件夹"), this, [this] { sharedFolder(true); });
+    m_actionOpenFolder->setMenuRole(QAction::NoRole);
+    m_actionSetFolder->setMenuRole(QAction::NoRole);
+    // Qt 在 macOS 上把实体 Control 键映射为 Meta。
+    const auto control = deskflow::platform::isMac() ? Qt::META : Qt::CTRL;
+    m_actionOpenFolder->setShortcut(QKeySequence(control | Qt::SHIFT | Qt::Key_O));
+  }
   m_menuFile->addSeparator();
   m_menuFile->addAction(m_actionQuit);
 
@@ -681,6 +761,63 @@ void MainWindow::createMenuBar()
   setMenuBar(menuBar);
 }
 
+// configure 为真时只修改本机设置，否则首次配置后立即打开。取消或失败时返回，无显式异常。
+void MainWindow::sharedFolder(bool configure)
+{
+  QSettings settings;
+  settings.setFallbacksEnabled(false);
+  const QString folder = settings.value(sharing::kFolderKey).toString();
+  if (settings.status() != QSettings::NoError) {
+    QMessageBox::warning(this, kAppName, tr("无法读取共享文件夹设置，请检查本机配置权限。"));
+    return;
+  }
+
+  const bool macOS = deskflow::platform::isMac();
+  QUrl url = sharing::folderUrl(folder, macOS);
+  if (configure || !url.isValid()) {
+    QDialog dialog(this);
+    dialog.setWindowTitle(m_actionSetFolder->text());
+    QFormLayout layout(&dialog);
+    QLineEdit input(url.isValid() ? folder : QString{});
+    const QString hint = macOS ? tr("选择文件夹或输入不含账号和密码的 smb:// 地址")
+                               : tr("选择本地文件夹或输入 UNC 共享路径");
+    layout.addRow(new QLabel(hint));
+    layout.addRow(&input);
+    QDialogButtonBox buttons(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    auto browse = buttons.addButton(tr("选择文件夹"), QDialogButtonBox::ActionRole);
+    connect(browse, &QPushButton::clicked, &dialog, [&] {
+      const QString selected = QFileDialog::getExistingDirectory(&dialog, tr("选择共享文件夹"));
+      if (!selected.isEmpty())
+        input.setText(QDir::toNativeSeparators(selected));
+    });
+    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout.addRow(&buttons);
+
+    do {
+      if (dialog.exec() != QDialog::Accepted)
+        return;
+      url = sharing::folderUrl(input.text(), macOS);
+      if (sharing::isFolder(url))
+        break;
+      QMessageBox::warning(this, kAppName, tr("文件夹不可用或地址格式有误，请重新选择。"));
+    } while (true);
+
+    settings.setValue(sharing::kFolderKey, input.text());
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+      QMessageBox::warning(this, kAppName, tr("无法保存共享文件夹设置，请检查本机配置权限。"));
+      return;
+    }
+  } else if (!sharing::isFolder(url)) {
+    QMessageBox::warning(this, kAppName, tr("共享文件夹不可用，请检查连接或重新设置共享文件夹。"));
+    return;
+  }
+
+  if (!configure && !QDesktopServices::openUrl(url))
+    QMessageBox::warning(this, kAppName, tr("系统无法打开共享文件夹，请检查文件管理器及网络连接。"));
+}
+
 void MainWindow::setupTrayIcon()
 {
   auto trayMenu = new QMenu(this);
@@ -688,6 +825,10 @@ void MainWindow::setupTrayIcon()
       {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionMinimize, m_actionRestore, m_actionTrayQuit}
   );
   trayMenu->insertSeparator(m_actionMinimize);
+  if (m_actionOpenFolder) {
+    trayMenu->insertActions(m_actionMinimize, {m_actionOpenFolder, m_actionSetFolder});
+    trayMenu->insertSeparator(m_actionMinimize);
+  }
   trayMenu->insertSeparator(m_actionTrayQuit);
   m_trayIcon->setContextMenu(trayMenu);
 

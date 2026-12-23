@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 声明进程内剪贴板，保存多种格式并计算其传输长度。
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -7,9 +7,10 @@
 
 #pragma once
 
-#include "deskflow/IClipboard.h"
-
+#include <cstddef>
 #include <mutex>
+
+#include "deskflow/IClipboard.h"
 
 //! Memory buffer clipboard
 /*!
@@ -41,6 +42,9 @@ public:
   unmarshalled to restore the clipboard and return the buffer.
   */
   std::string marshall() const;
+
+  /// 无参数。返回包含格式头的完整传输字节数，不复制内容或改变打开状态。加锁失败可抛出 std::system_error。
+  [[nodiscard]] std::size_t marshalledSize() const;
 
   //@}
 

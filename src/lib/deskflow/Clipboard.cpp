@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 管理剪贴板的内存副本及其序列化长度，不访问系统剪贴板。
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -27,9 +27,9 @@ bool Clipboard::empty()
     return false;
   }
 
-  // clear all data
+  // 清除内容时一并归还位图等大对象占用的缓冲区，避免切换到短文本后仍保留峰值容量。
   for (int32_t index = 0; index < static_cast<int>(Format::TotalFormats); ++index) {
-    m_data[index] = "";
+    std::string{}.swap(m_data[index]);
     m_added[index] = false;
   }
 
@@ -116,4 +116,19 @@ void Clipboard::unmarshall(const std::string &data, Time time)
 std::string Clipboard::marshall() const
 {
   return IClipboard::marshall(this);
+}
+
+std::size_t Clipboard::marshalledSize() const
+{
+  // 与 IClipboard::marshall 一致，先写格式数，再逐项写格式编号、长度和原始字节。
+  constexpr std::size_t formatCountBytes = sizeof(uint32_t);
+  constexpr std::size_t formatHeaderBytes = sizeof(uint32_t) + sizeof(uint32_t);
+  std::scoped_lock lock{m_mutex};
+  std::size_t size = formatCountBytes;
+  for (int index = 0; index < static_cast<int>(Format::TotalFormats); ++index) {
+    if (m_added[index]) {
+      size += formatHeaderBytes + m_data[index].size();
+    }
+  }
+  return size;
 }

@@ -1,17 +1,17 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 验证 Windows 剪贴板读写、位图容量边界及 macOS 位图兼容性。
  * SPDX-FileCopyrightText: (C) 2025 Chris Rizzitello <sithlord48@gmail.com>
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "MSWindowsClipboardTests.h"
+#include <QScopeGuard>
+#include <QtEndian>
 
+#include "MSWindowsClipboardTests.h"
 #include "platform/MSWindowsClipboard.h"
 #include "platform/MSWindowsClipboardBitmapConverter.h"
-
-#include <QtEndian>
 
 void MSWindowsClipboardTests::initTestCase()
 {
@@ -137,6 +137,28 @@ void MSWindowsClipboardTests::isOwnedByDeskflow()
   MSWindowsClipboard clipboard(NULL);
   QVERIFY(clipboard.open(0));
   QVERIFY(clipboard.isOwnedByDeskflow());
+}
+
+/// 在独立内存上检查小于、等于和超出上限的位图。无参数、返回值或显式异常。
+void MSWindowsClipboardTests::acceptsBitmapAtReadLimit()
+{
+  constexpr SIZE_T kOnePixel = sizeof(BITMAPINFOHEADER) + sizeof(RGBQUAD);
+  const auto bitmap = GlobalAlloc(GMEM_MOVEABLE, kOnePixel);
+  QVERIFY2(bitmap != nullptr, "分配位图测试内存失败");
+  const auto cleanup = qScopeGuard([bitmap] { GlobalFree(bitmap); });
+  const auto bytes = GlobalSize(bitmap);
+  QVERIFY(bytes >= kOnePixel);
+  QVERIFY(MSWindowsClipboard::isBitmapWithinLimit(bitmap, bytes + 1));
+  QVERIFY(MSWindowsClipboard::isBitmapWithinLimit(bitmap, bytes));
+  QVERIFY(!MSWindowsClipboard::isBitmapWithinLimit(bitmap, bytes - 1));
+  QVERIFY(!MSWindowsClipboard::isBitmapWithinLimit(bitmap, 0));
+  QCOMPARE(GlobalSize(bitmap), bytes);
+}
+
+/// 缺少位图句柄时即使上限足够也不能开始转换。无参数、返回值或显式异常。
+void MSWindowsClipboardTests::rejectsUnavailableBitmap()
+{
+  QVERIFY(!MSWindowsClipboard::isBitmapWithinLimit(nullptr, sizeof(BITMAPINFOHEADER)));
 }
 
 void MSWindowsClipboardTests::normalisesMalformedMacBitmap()

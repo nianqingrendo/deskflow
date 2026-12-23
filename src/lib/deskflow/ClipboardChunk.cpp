@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 构造、发送并重组带剪贴板标识和序号的数据块。
  * SPDX-FileCopyrightText: (C) 2015 - 2016 Synergy App Ltd
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
@@ -48,17 +48,19 @@ ClipboardChunk *ClipboardChunk::start(ClipboardID id, uint32_t sequence, const s
   return start;
 }
 
-ClipboardChunk *ClipboardChunk::data(ClipboardID id, uint32_t sequence, const std::string &data)
+ClipboardChunk *ClipboardChunk::data(ClipboardID id, uint32_t sequence, std::string_view data)
 {
-  size_t dataSize = data.size();
+  constexpr auto payloadOffset = s_clipboardChunkMetaSize - 1;
+  const auto dataSize = data.size();
   auto *chunk = new ClipboardChunk(dataSize + s_clipboardChunkMetaSize);
   char *chunkData = chunk->m_chunk;
 
   chunkData[0] = id;
-  std::memcpy(&chunkData[1], &sequence, 4);
-  chunkData[5] = ChunkType::DataChunk;
-  memcpy(&chunkData[6], data.c_str(), dataSize);
-  chunkData[dataSize + s_clipboardChunkMetaSize - 1] = '\0';
+  std::memcpy(&chunkData[1], &sequence, sizeof(sequence));
+  chunkData[payloadOffset - 1] = ChunkType::DataChunk;
+  if (!data.empty())
+    std::memcpy(chunkData + payloadOffset, data.data(), dataSize);
+  chunkData[payloadOffset + dataSize] = '\0';
 
   return chunk;
 }

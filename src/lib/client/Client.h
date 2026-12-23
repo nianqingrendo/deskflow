@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 声明客户端的连接、远程输入控制和剪贴板同步接口。
  * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016, 2026 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -192,6 +192,8 @@ public:
 
 private:
   void saveRelativeRestorePosition();
+  /// 释放指定剪贴板 id 的去重缓存，使下一次成功读取能重新发送。无返回值，不抛异常。
+  void resetClipboardCache(ClipboardID id) noexcept;
   void sendClipboard(ClipboardID);
   void sendEvent(deskflow::EventTypes);
   void sendConnectionFailedEvent(const char *msg);

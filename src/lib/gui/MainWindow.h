@@ -113,6 +113,7 @@ private:
   std::unique_ptr<Ui::MainWindow> ui;
 
   void createMenuBar();
+  void sharedFolder(bool configure);
   void setupTrayIcon();
   void applyConfig();
   void setTrayIcon();
@@ -198,6 +199,8 @@ private:
   QAction *m_actionTrayQuit = nullptr;
   QAction *m_actionRestore = nullptr;
   QAction *m_actionSettings = nullptr;
+  QAction *m_actionOpenFolder = nullptr;
+  QAction *m_actionSetFolder = nullptr;
   QAction *m_actionStartCore = nullptr;
   QAction *m_actionRestartCore = nullptr;
   QAction *m_actionStopCore = nullptr;

@@ -320,6 +320,13 @@ void MSWindowsComputer::leave()
 
 bool MSWindowsComputer::setClipboard(ClipboardID, const IClipboard *src)
 {
+  // 远端先通知所有权，再传正文。记录本地版本，正文缺失或超限时保留原内容。
+  if (m_isPrimary && !src) {
+    m_clipboardSequenceNumber = GetClipboardSequenceNumber();
+    m_ownClipboard = true;
+    return true;
+  }
+
   MSWindowsClipboard dst(m_window);
   if (src != nullptr) {
     // save clipboard data
@@ -337,6 +344,11 @@ bool MSWindowsComputer::setClipboard(ClipboardID, const IClipboard *src)
 
 void MSWindowsComputer::checkClipboards()
 {
+  // 没有实际写入就没有 Deskflow 格式标记。只要本机版本未变，就不撤销远端所有权。
+  if (m_isPrimary && m_ownClipboard && m_clipboardSequenceNumber != 0 &&
+      m_clipboardSequenceNumber == GetClipboardSequenceNumber())
+    return;
+
   // if we think we own the clipboard but we don't then somebody
   // grabbed the clipboard on this computer without us knowing.
   // tell the server that this computer grabbed the clipboard.
@@ -420,9 +432,19 @@ void *MSWindowsComputer::getEventTarget() const
 
 bool MSWindowsComputer::getClipboard(ClipboardID, IClipboard *dst) const
 {
-  MSWindowsClipboard src(m_window);
-  Clipboard::copy(dst, &src);
-  return true;
+  std::optional<uint64_t> bitmapReadLimit;
+  if (m_isPrimary) {
+    constexpr uint64_t kBytesPerMiB = 1024 * 1024;
+    bool valid = false;
+    const auto limitMiB = Settings::value(Settings::Server::ClipboardSize).toUInt(&valid);
+    if (!valid) {
+      LOG_WARN("剪贴板容量设置无效，跳过本次读取");
+      return false;
+    }
+    bitmapReadLimit = limitMiB * kBytesPerMiB;
+  }
+  MSWindowsClipboard src(m_window, bitmapReadLimit);
+  return Clipboard::copy(dst, &src);
 }
 
 void MSWindowsComputer::getShape(int32_t &x, int32_t &y, int32_t &w, int32_t &h) const

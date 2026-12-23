@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Windows 剪贴板读写，在复制和转换共享位图前检查其内存占用。
  * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -20,8 +20,9 @@
 
 UINT MSWindowsClipboard::s_ownershipFormat = 0;
 
-MSWindowsClipboard::MSWindowsClipboard(HWND window)
+MSWindowsClipboard::MSWindowsClipboard(HWND window, std::optional<uint64_t> bitmapReadLimit)
     : m_window(window),
+      m_bitmapReadLimit(bitmapReadLimit),
       m_time(0),
       m_facade(new MSWindowsClipboardFacade()),
       m_deleteFacade(true)
@@ -113,6 +114,20 @@ void MSWindowsClipboard::add(Format format, const std::string &data)
   }
 }
 
+bool MSWindowsClipboard::isBitmapWithinLimit(HGLOBAL bitmap, uint64_t maxBytes)
+{
+  const SIZE_T size = bitmap ? GlobalSize(bitmap) : 0;
+  if (!size) {
+    LOG_WARN("无法取得剪贴板位图大小，Windows 错误码 %lu", GetLastError());
+    return false;
+  }
+  if (size > maxBytes) {
+    LOG_WARN("跳过超限剪贴板位图，原始大小 %zu 字节，上限 %llu 字节", size, maxBytes);
+    return false;
+  }
+  return true;
+}
+
 bool MSWindowsClipboard::open(Time time) const
 {
   LOG_DEBUG("open clipboard");
@@ -125,6 +140,12 @@ bool MSWindowsClipboard::open(Time time) const
 
   for (int i = 0; i < kMaxRetries; ++i) {
     if (OpenClipboard(m_window)) {
+      // 在同一次打开期间完成检查和复制。拒绝时只释放访问权，不清空任何剪贴板。
+      if (m_bitmapReadLimit && IsClipboardFormatAvailable(CF_DIB) &&
+          !isBitmapWithinLimit(GetClipboardData(CF_DIB), *m_bitmapReadLimit)) {
+        close();
+        return false;
+      }
       std::scoped_lock lock{m_mutex};
       m_time = time;
       return true;
@@ -143,7 +164,8 @@ bool MSWindowsClipboard::open(Time time) const
 void MSWindowsClipboard::close() const
 {
   LOG_DEBUG("close clipboard");
-  CloseClipboard();
+  if (!CloseClipboard())
+    LOG_WARN("关闭 Windows 剪贴板失败，错误码 %lu", GetLastError());
 }
 
 IClipboard::Time MSWindowsClipboard::getTime() const
