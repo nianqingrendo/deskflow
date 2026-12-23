@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <comutil.h>
 #include <string.h>
+#include <utility>
 
 // suppress warning about GetVersionEx, which is used indirectly in this
 // compilation unit.
@@ -207,6 +208,7 @@ void MSWindowsComputer::disable()
   LOG_DEBUG("disabling %s computer", m_isPrimary ? "primary" : "secondary");
   m_isEnabled = false;
   m_clipboardWriter->cancelWrite();
+  m_remoteGrabSequences.fill(std::nullopt);
 
   // stop tracking the active desk
   m_desks->disable();
@@ -321,15 +323,21 @@ void MSWindowsComputer::leave()
   m_isOnComputer = false;
 }
 
-bool MSWindowsComputer::setClipboard(ClipboardID, const IClipboard *src)
+bool MSWindowsComputer::setClipboard(ClipboardID id, const IClipboard *src)
 {
-  if (src)
-    return m_clipboardWriter->submit(*src, *m_events);
+  if (id >= kClipboardEnd)
+    return false;
+  if (src) {
+    // 一次认领只约束第一份正文。后续同一所有者可不再认领，重试由写入器保留原序号。
+    const auto grabSequence = std::exchange(m_remoteGrabSequences[id], std::nullopt);
+    return m_clipboardWriter->submit(*src, *m_events, grabSequence);
+  }
 
   // 远端先通知所有权，再传正文。记录本地版本，正文缺失或超限时保留原内容。
   m_clipboardWriter->cancelWrite();
   if (m_isPrimary) {
     m_clipboardSequenceNumber = GetClipboardSequenceNumber();
+    m_remoteGrabSequences[id] = m_clipboardSequenceNumber;
     m_ownClipboard = true;
     return true;
   }

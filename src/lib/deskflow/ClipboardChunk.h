@@ -16,10 +16,21 @@ namespace deskflow {
 class IStream;
 }
 
+/// 当前连接上的单次重组状态，开始帧记录通道，易主后只消费剩余帧。
 struct ClipboardChunkAssemblyState
 {
   size_t expectedSize = 0;
   bool active = false;
+  ClipboardID channel = kClipboardEnd;
+  uint32_t sequence = 0;
+  bool discarded = false;
+
+  /// 当 id 对应的正文已开始接收时将其标记过期，不影响后续开始帧。无返回值，不抛异常。
+  void discardIfActive(ClipboardID id) noexcept
+  {
+    if (active && channel == id)
+      discarded = true;
+  }
 };
 
 /// 在每个连接上重组一组完整的剪贴板帧。

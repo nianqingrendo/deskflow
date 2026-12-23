@@ -18,10 +18,13 @@ private Q_SLOTS:
   void sendOwnedChunks();
   void backlogBeforeInput();
   void finishStartedTransferBeforeLatest();
+  void discardPendingPreservesActiveAndOtherChannel();
+  void discardIncomingUntilNextStart();
   void cancelOnDisconnect();
   void rejectInvalidSnapshot();
   void writeProtocolFormats();
   void assembleAllowsDataAtExpectedSizeAndLimit();
+  void rejectMixedClipboardFrames();
   void assembleRejectsDataBeyondExpectedSize();
   void assembleRefusesExpectedSizeBeyondLimit();
   void assembleDiscardsOversizeTransferThenAcceptsNext();

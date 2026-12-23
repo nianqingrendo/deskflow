@@ -35,8 +35,8 @@ public:
   MSWindowsClipboard(HWND window, IMSWindowsClipboardFacade &facade);
   ~MSWindowsClipboard() override;
 
-  /// 在事件线程提交 source 快照。占用时由 events 重试，写入或安排成功返回 true，分配失败可抛出 std::bad_alloc。
-  bool submit(const IClipboard &source, IEventQueue &events);
+  /// 提交 source 快照，可传入远端认领时的 grabSequence。写入或由 events 安排重试成功返回 true，分配失败可抛出 std::bad_alloc。
+  bool submit(const IClipboard &source, IEventQueue &events, std::optional<DWORD> grabSequence = std::nullopt);
   /// 撤销旧任务并释放未交付的句柄。无参数和返回值，事件队列加锁失败可抛出 std::system_error。
   void cancelWrite();
 

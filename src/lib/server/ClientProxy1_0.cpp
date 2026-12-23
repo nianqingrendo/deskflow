@@ -433,7 +433,8 @@ bool ClientProxy1_0::recvGrabClipboard()
     return false;
   }
 
-  // notify
+  // 同一读循环可能继续收到新开始帧，必须在投递易主事件之前让旧正文失效。
+  invalidateClipboardTransfer(id);
   auto *info = new ClipboardInfo;
   info->m_id = id;
   info->m_sequenceNumber = seqNum;

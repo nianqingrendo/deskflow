@@ -334,6 +334,71 @@ void ClipboardChunksTests::finishStartedTransferBeforeLatest()
   QVERIFY(queue.pending.empty());
 }
 
+/// 已投递的空事件可安全执行，取消同通道待发项时保留在途帧及选择区。无参数和返回值，分配失败抛出 std::bad_alloc。
+void ClipboardChunksTests::discardPendingPreservesActiveAndOtherChannel()
+{
+  ClipboardQueue queue;
+  BufferWriteStream stream;
+  StreamChunker sender(&stream, &queue);
+  constexpr auto id = kClipboardClipboard;
+  constexpr auto other = kClipboardSelection;
+  constexpr uint32_t seq = 7;
+  auto pending = std::make_shared<const std::string>("discard");
+  sender.sendClipboard(pending, id, seq);
+  sender.discardPending(id);
+  queue.step();
+  QVERIFY(stream.str().empty());
+  QVERIFY(queue.pending.empty());
+
+  const std::string block(StreamChunker::chunkSize, 'A');
+  sender.sendClipboard(std::make_shared<const std::string>(block + "Z"), id, seq);
+  queue.step();
+  const auto prefix = stream.str();
+  sender.sendClipboard(pending, id, seq);
+  sender.sendClipboard(std::make_shared<const std::string>("S"), other, seq);
+  sender.discardPending(id);
+  sender.discardPending(kClipboardEnd);
+  queue.step();
+  queue.step();
+  QCOMPARE(stream.str(), prefix + frame(id, seq, ChunkType::DataChunk, "Z") + frame(id, seq, ChunkType::DataEnd, {}) +
+                         frame(other, seq, ChunkType::DataStart, "1") + frame(other, seq, ChunkType::DataChunk, "S") +
+                         frame(other, seq, ChunkType::DataEnd, {}));
+  QVERIFY(queue.pending.empty());
+}
+
+/// 仅丢弃当前通道在易主前开始的正文，同序号新正文仍可完成。无参数和返回值，分配失败抛出 std::bad_alloc。
+void ClipboardChunksTests::discardIncomingUntilNextStart()
+{
+  MemoryStream stream;
+  constexpr auto channel = kClipboardClipboard;
+  constexpr uint32_t sequence = 7;
+  constexpr auto limit = 2;
+  for (const auto &part : {"A", "B"}) {
+    stream.push(encodeClipboardMsg(channel, sequence, ChunkType::DataStart, "2"));
+    stream.push(encodeClipboardMsg(channel, sequence, ChunkType::DataChunk, part));
+    stream.push(encodeClipboardMsg(channel, sequence, ChunkType::DataChunk, part));
+    stream.push(encodeClipboardMsg(channel, sequence, ChunkType::DataEnd, {}));
+  }
+  ClipboardChunkAssemblyState state;
+  ClipboardID id = kClipboardEnd;
+  uint32_t seq = 0;
+  std::string cached;
+  const auto next = [&] { return ClipboardChunk::assemble(&stream, cached, id, seq, state, limit); };
+  QCOMPARE(next(), TransferState::Started);
+  QCOMPARE(next(), TransferState::InProgress);
+  state.discardIfActive(channel);
+  QCOMPARE(next(), TransferState::Discarded);
+  QCOMPARE(next(), TransferState::Discarded);
+  QVERIFY(!state.active);
+  QVERIFY(cached.empty());
+  QCOMPARE(next(), TransferState::Started);
+  state.discardIfActive(kClipboardSelection);
+  QCOMPARE(next(), TransferState::InProgress);
+  QCOMPARE(next(), TransferState::InProgress);
+  QCOMPARE(next(), TransferState::Finished);
+  QCOMPARE(cached, std::string("BB"));
+}
+
 /// 断线注销回调并释放仍在发送的快照。无参数或返回值，分配失败抛出 std::bad_alloc。
 void ClipboardChunksTests::cancelOnDisconnect()
 {
@@ -377,7 +442,7 @@ void ClipboardChunksTests::writeProtocolFormats()
   const std::vector<uint16_t> words{0x0102, 0x8000};
   const std::vector<uint32_t> dwords{0x11223344};
   std::string text{'A', '\0', 'B'};
-  uint8_t raw[]{0x00, 0x80, 0xff};
+  const uint8_t raw[]{0x00, 0x80, 0xff};
   ProtocolUtil::writef(
       &stream, "D%1i%2i%4i%1I%2I%4I%%%s%S%2i", byte, word, dword, &bytes, &words, &dwords, &text,
       static_cast<uint32_t>(sizeof(raw)), raw, tail
@@ -386,6 +451,26 @@ void ClipboardChunksTests::writeProtocolFormats()
       "44 81 1234 89abcdef 00000002 ff00 00000002 01028000 00000001 11223344 25 00000003 410042 00000003 0080ff 5678"
   );
   QCOMPARE(QByteArray::fromStdString(stream.str()), expected);
+}
+
+/// 通道或序号变化时不能将两份数据拼成同一正文。无参数或返回值，分配失败抛出 std::bad_alloc。
+void ClipboardChunksTests::rejectMixedClipboardFrames()
+{
+  constexpr uint32_t first = 7;
+  constexpr size_t limit = 1;
+  for (const bool switchChannel : {false, true}) {
+    MemoryStream stream;
+    stream.push(encodeClipboardMsg(kClipboardClipboard, first, ChunkType::DataStart, "1"));
+    stream.push(encodeClipboardMsg(switchChannel ? kClipboardSelection : kClipboardClipboard,
+                                   switchChannel ? first : first + 1, ChunkType::DataChunk, "A"));
+    std::string cached;
+    ClipboardID id = kClipboardEnd;
+    uint32_t seq = 0;
+    ClipboardChunkAssemblyState state;
+    QCOMPARE(ClipboardChunk::assemble(&stream, cached, id, seq, state, limit), TransferState::Started);
+    QCOMPARE(ClipboardChunk::assemble(&stream, cached, id, seq, state, limit), TransferState::Error);
+    QVERIFY(!state.active && cached.empty());
+  }
 }
 
 void ClipboardChunksTests::assembleAllowsDataAtExpectedSizeAndLimit()

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include <optional>
 #include <string>
 
 #include <QScopeGuard>
@@ -121,14 +122,14 @@ struct Fixture
   ClipboardFacade facade;
   MSWindowsClipboard destination{nullptr, facade};
 
-  /// 临时源在投递后销毁，返回是否已写入或安排重试。字符串分配或加锁失败时异常传递给测试。
-  bool send(const std::string &text)
+  /// 投递临时文本 text，可指定远端认领时的序号 grabSequence。返回是否写入或已安排重试，分配和加锁异常由测试处理。
+  bool send(const std::string &text, std::optional<DWORD> grabSequence = std::nullopt)
   {
     Clipboard source;
     source.open(0);
     source.add(IClipboard::Format::Text, text);
     source.close();
-    return destination.submit(source, events);
+    return destination.submit(source, events, grabSequence);
   }
 };
 
@@ -141,6 +142,50 @@ class MSWindowsClipboardWriteTests final : public QObject
   Log m_log;
 
 private Q_SLOTS:
+  /// 本机已复制但尚未收到更改通知，迟到的远端正文不能抢占系统剪贴板。
+  void localCopyBeforeFirstSubmitRejectsLateRemoteContent()
+  {
+    Fixture f;
+    const DWORD grabbed = f.facade.version;
+    ++f.facade.version;
+    QVERIFY(!f.send("stale", grabbed));
+    QVERIFY(!f.send("unknown", DWORD{0}));
+    QCOMPARE(f.facade.attempts, 0);
+    QCOMPARE(f.facade.clears, 0);
+    QVERIFY(!f.events.next);
+    QVERIFY(f.send("fresh", f.facade.version));
+    QCOMPARE(f.facade.written, QStringLiteral("fresh"));
+    QCOMPARE(f.facade.clears, 1);
+  }
+
+  /// 首次申请锁时恰好发生本机复制，取锁成功后仍须使用认领时的版本复核。
+  void localCopyDuringFirstOpenRejectsRemoteContent()
+  {
+    Fixture f;
+    f.facade.changeOnOpen = true;
+    QVERIFY(!f.send("late", f.facade.version));
+    QCOMPARE(f.facade.attempts, 1);
+    QCOMPARE(f.facade.closes, 1);
+    QCOMPARE(f.facade.clears, 0);
+    QVERIFY(!f.events.next);
+  }
+
+  /// 另一通道的旧正文迟到时不能取消新版本已经安排的重试。
+  void staleGrabPreservesNewerRetry()
+  {
+    Fixture f;
+    const DWORD oldSequence = f.facade.version;
+    ++f.facade.version;
+    f.facade.busy = true;
+    QVERIFY(f.send("new", f.facade.version));
+    QVERIFY(!f.send("old", oldSequence));
+    QCOMPARE(f.facade.attempts, 1);
+    f.facade.busy = false;
+    f.events.tick();
+    QCOMPARE(f.facade.written, QStringLiteral("new"));
+    QCOMPARE(f.facade.clears, 1);
+  }
+
   /// 占用不阻塞，重试仅发送最后一份内容，已取消的回调不得干扰新请求。
   void busyThenLatestWins()
   {
@@ -216,6 +261,19 @@ private Q_SLOTS:
     QVERIFY(!f.send("failed"));
     QCOMPARE(f.facade.closes, 1);
     QVERIFY(!f.events.next);
+  }
+
+  /// 主机遇到占用只获取一次锁，后续由服务器异步重试。无参数、返回值或显式异常。
+  void primaryReadBusyReturnsImmediately()
+  {
+    ClipboardFacade facade;
+    facade.busy = true;
+    constexpr uint64_t limit = 16;
+    MSWindowsClipboard source(nullptr, limit);
+    source.setFacade(facade);
+    QVERIFY(!source.open(0));
+    QCOMPARE(facade.attempts, 1);
+    QCOMPARE(facade.clears, 0);
   }
 
   /// DIB 读取失败或超限仅过滤位图，文本格式仍可用。

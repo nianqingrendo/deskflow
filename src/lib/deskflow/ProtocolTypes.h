@@ -179,7 +179,8 @@ enum class TransferState : uint8_t
   InProgress, ///< Reception in progress
   Finished,   ///< Reception completed successfully
   Oversize,   ///< Declared size over the limit, chunks are discarded
-  Error       ///< Reception failed with error
+  Error,      ///< Reception failed with error
+  Discarded   ///< 本地接收状态，剪贴板易主后忽略旧正文，不改变线上帧。
 };
 
 /** @} */ // end of protocol_enums group

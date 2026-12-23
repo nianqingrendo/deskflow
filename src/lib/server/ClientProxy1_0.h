@@ -65,6 +65,8 @@ protected:
   virtual void addHeartbeatTimer();
   virtual void removeHeartbeatTimer();
   virtual bool recvClipboard();
+  /// 通道通知解析后立即清理旧传输；无分块的旧协议无需操作。无返回值，不抛异常。
+  virtual void invalidateClipboardTransfer(ClipboardID) noexcept {}
 
 private:
   void disconnect();

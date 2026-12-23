@@ -63,10 +63,15 @@ void MSWindowsClipboard::setFacade(IMSWindowsClipboardFacade &facade)
   m_deleteFacade = false;
 }
 
-bool MSWindowsClipboard::submit(const IClipboard &source, IEventQueue &events)
+bool MSWindowsClipboard::submit(const IClipboard &source, IEventQueue &events, std::optional<DWORD> grabSequence)
 {
+  // 系统序号先于消息更新。正文在本机复制后才到达时，直接拒绝，避免转换大图或取消较新的写入。
+  const DWORD current = m_facade->sequence();
+  if (grabSequence && *grabSequence != current)
+    return false;
+
   cancelWrite();
-  m_expectedSequence = m_facade->sequence();
+  m_expectedSequence = current;
   if (!m_expectedSequence || !source.open(source.getTime()))
     return false;
 
@@ -228,13 +233,12 @@ bool MSWindowsClipboard::open(Time time) const
 {
   LOG_DEBUG("open clipboard");
 
-  // The clipboard is a global mutex on Windows. We aren't always going to
-  // get the lock on the first try, so try a few times before giving up.
-  // Based on Chromium's ScopedClipboard::Acquire() retry loop.
-  static const int kMaxRetries = 5;
-  static const int kRetryDelayMs = 5;
+  // 主机读取由服务器的单次定时器重试，不能在切屏或输入处理期间休眠。
+  constexpr int secondaryAttempts = 5;
+  constexpr int retryDelayMs = 5;
+  const int attempts = m_bitmapReadLimit.has_value() ? 1 : secondaryAttempts;
 
-  for (int i = 0; i < kMaxRetries; ++i) {
+  for (int i = 0; i < attempts; ++i) {
     if (m_facade->open(m_window)) {
       // 超限或读取失败仅屏蔽位图，保留同一份剪贴板内可共享的文本和 HTML。
       m_skipBitmap = m_bitmapReadLimit && m_facade->available(CF_DIB) &&
@@ -244,13 +248,13 @@ bool MSWindowsClipboard::open(Time time) const
       return true;
     }
 
-    if (i < kMaxRetries - 1) {
-      LOG_DEBUG("failed to open clipboard (attempt %d/%d, error=%d), retrying", i + 1, kMaxRetries, GetLastError());
-      Sleep(kRetryDelayMs);
+    if (i < attempts - 1) {
+      LOG_DEBUG("打开剪贴板失败，重试 %d/%d，错误码 %lu", i + 1, attempts, GetLastError());
+      Sleep(retryDelayMs);
     }
   }
 
-  LOG_WARN("failed to open clipboard after %d attempts: %d", kMaxRetries, GetLastError());
+  LOG_DEBUG("剪贴板暂时无法读取，共尝试 %d 次，错误码 %lu", attempts, GetLastError());
   return false;
 }
 

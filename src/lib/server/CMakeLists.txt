@@ -8,6 +8,7 @@ add_library(server STATIC
   BaseClientProxy.h
   ClientListener.cpp
   ClientListener.h
+  ClipboardRead.h
   ClientProxy.cpp
   ClientProxy.h
   ClientProxy1_0.cpp

@@ -15,6 +15,7 @@
 #include "deskflow/ClipboardTypes.h"
 #include "deskflow/KeyTypes.h"
 #include "deskflow/MouseTypes.h"
+#include "server/ClipboardRead.h"
 #include "server/Config.h"
 
 #include <climits>
@@ -327,7 +328,12 @@ private:
   void handleLockCursorToComputerEvent(const Event &event);
 
   // event processing
-  void onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, uint32_t seqNum);
+  /// 从 sender 更新 id 的序号 seqNum。仅读取失败需重试时返回 false，分配或系统异常向上传递。
+  bool onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, uint32_t seqNum);
+#ifdef _WIN32
+  /// 延后读取主机通道 id。无返回值，分配失败可抛出 std::bad_alloc。
+  void deferPrimaryClipboard(ClipboardID id);
+#endif
   void onScreensaver(bool activated);
   void onKeyDown(KeyID, KeyModifierMask, KeyButton, const std::string &, const char *computers);
   void onKeyUp(KeyID, KeyModifierMask, KeyButton, const char *computers);
@@ -426,6 +432,9 @@ private:
 
   // clipboard cache
   ClipboardInfo m_clipboards[kClipboardEnd];
+#ifdef _WIN32
+  ClipboardRead m_clipboardReads[kClipboardEnd];
+#endif
 
   // used in hello message sent to the client
   NetworkProtocol m_protocol = NetworkProtocol::Barrier;

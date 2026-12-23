@@ -354,6 +354,8 @@ void ServerProxy::onInfoChanged()
 
 bool ServerProxy::onGrabClipboard(ClipboardID id)
 {
+  m_sender.discardPending(id);
+  m_clipboardChunkState.discardIfActive(id);
   LOG_VERBOSE("sending clipboard %d changed", id);
   ProtocolUtil::writef(m_stream, kMsgCClipboard, id, m_seqNum);
   return true;
@@ -561,7 +563,8 @@ void ServerProxy::grabClipboard()
   // parse
   ClipboardID id;
   uint32_t seqNum;
-  ProtocolUtil::readf(m_stream, kMsgCClipboard + 4, &id, &seqNum);
+  if (!ProtocolUtil::readf(m_stream, kMsgCClipboard + 4, &id, &seqNum))
+    return;
   LOG_DEBUG("recv grab clipboard %d", id);
 
   // validate
@@ -569,7 +572,8 @@ void ServerProxy::grabClipboard()
     return;
   }
 
-  // forward
+  m_sender.discardPending(id);
+  m_clipboardChunkState.discardIfActive(id);
   m_client->grabClipboard(id);
 }
 

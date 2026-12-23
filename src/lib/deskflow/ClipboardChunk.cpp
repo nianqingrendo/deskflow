@@ -55,6 +55,19 @@ TransferState ClipboardChunk::assemble(
     return Error;
   }
 
+  if (state.active && mark != ChunkType::DataStart && (id != state.channel || sequence != state.sequence)) {
+    LOG_WARN("剪贴板块的通道或序号不一致，拒绝拼接");
+    reset();
+    return Error;
+  }
+  if (state.discarded && (mark == ChunkType::DataChunk || mark == ChunkType::DataEnd)) {
+    if (mark == ChunkType::DataEnd)
+      reset();
+    else if (!dataCached.empty())
+      clearCachedData(dataCached);
+    return Discarded;
+  }
+
   if (mark == ChunkType::DataStart) {
     bool ok = false;
     const auto expected = QString::fromStdString(data).toULongLong(&ok);
@@ -67,6 +80,9 @@ TransferState ClipboardChunk::assemble(
     clearCachedData(dataCached);
     state.expectedSize = static_cast<size_t>(expected);
     state.active = true;
+    state.channel = id;
+    state.sequence = sequence;
+    state.discarded = false;
 
     if (isOversize()) {
       LOG_WARN("not receiving clipboard data, exceeds limit, size: %zu, limit: %zu", state.expectedSize, maxDataSize);

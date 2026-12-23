@@ -52,6 +52,12 @@ void StreamChunker::sendClipboard(std::shared_ptr<const std::string> data, Clipb
   schedule();
 }
 
+void StreamChunker::discardPending(ClipboardID id) noexcept
+{
+  if (id < kClipboardEnd)
+    m_pending[id] = {};
+}
+
 void StreamChunker::schedule()
 {
   if (m_posted || (!m_active.data && !m_pending[kClipboardClipboard].data && !m_pending[kClipboardSelection].data))
@@ -72,6 +78,9 @@ void StreamChunker::sendNext()
     // 两个独立通道轮流选择，保持每个开始帧到结束帧连续。
     if (!m_pending[m_id].data)
       m_id = (m_id + 1) % kClipboardEnd;
+    // 事件投递后，所有待发快照都可能随剪贴板易主而取消。
+    if (!m_pending[m_id].data)
+      return;
     m_active = std::move(m_pending[m_id]);
     m_offset = 0;
     writeFrame(m_stream, m_id, m_active.sequence, ChunkType::DataStart, std::to_string(m_active.data->size()));

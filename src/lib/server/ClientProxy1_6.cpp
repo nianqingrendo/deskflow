@@ -25,6 +25,26 @@ ClientProxy1_6::ClientProxy1_6(const std::string &name, deskflow::IStream *strea
 {
 }
 
+void ClientProxy1_6::invalidateClipboardTransfer(ClipboardID id) noexcept
+{
+  m_sender.discardPending(id);
+  m_clipboardChunkState.discardIfActive(id);
+}
+
+void ClientProxy1_6::grabClipboard(ClipboardID id)
+{
+  invalidateClipboardTransfer(id);
+  ClientProxy1_5::grabClipboard(id);
+}
+
+void ClientProxy1_6::setClipboardDirty(ClipboardID id, bool dirty)
+{
+  // 此处处理的是排队事件，新正文可能已开始接收，不能再标记接收状态。
+  if (!dirty)
+    m_sender.discardPending(id);
+  ClientProxy1_5::setClipboardDirty(id, dirty);
+}
+
 void ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard *clipboard)
 {
   if (id < kClipboardEnd && m_clipboard[id].m_dirty && clipboard != nullptr) {

@@ -271,7 +271,7 @@ void ProtocolUtil::writef(std::vector<uint8_t> &buffer, const char *fmt, va_list
       case 'S': {
         assert(len == 0);
         const uint32_t len = va_arg(args, uint32_t);
-        const uint8_t *src = va_arg(args, uint8_t *);
+          const uint8_t *src = va_arg(args, const uint8_t *);
         writeInt(len, sizeof(len), buffer);
         if (len != 0)
           buffer.insert(buffer.end(), src, src + len);

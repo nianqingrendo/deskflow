@@ -33,6 +33,8 @@ public:
 
   /// 提交通道 id、序号 sequence 的只读快照 data。无返回值，事件分配失败可抛出 std::bad_alloc。
   void sendClipboard(std::shared_ptr<const std::string> data, ClipboardID id, uint32_t sequence);
+  /// 丢弃通道 id 尚未开始的快照，在途传输按原协议收尾。无返回值，不抛异常。
+  void discardPending(ClipboardID id) noexcept;
 
 private:
   /// 单个不可分割的协议传输。data 为空表示没有任务。

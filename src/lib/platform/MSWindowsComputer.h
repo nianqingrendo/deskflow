@@ -12,8 +12,10 @@
 #include "platform/MSWindowsHook.h"
 #include "platform/MSWindowsPowerManager.h"
 
+#include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #define WIN32_LEAN_AND_MEAN
@@ -305,6 +307,8 @@ private:
   HWND m_window = nullptr;
   // Windows 的两个协议编号共用一个系统剪贴板，最多保留一份待写内容。
   std::unique_ptr<MSWindowsClipboard> m_clipboardWriter;
+  // 各远端通道认领时的本机版本独立保存，不能被随后到达的 Windows 更改消息改写。
+  std::array<std::optional<DWORD>, kClipboardEnd> m_remoteGrabSequences{};
   DWORD m_clipboardSequenceNumber = 0;
   bool m_ownClipboard = false;
 
