@@ -54,11 +54,25 @@ check_archive() {
 
 # 检查参数指定的应用内所有链接，包括 Qt 框架的版本链接。链接失效或指向包外时返回非零。
 check_links() {
-  local root link resolved
+  local root link resolved target parent
+  local PATH=/usr/bin:/bin:/usr/sbin:/sbin
   root="$(cd -P "$1" && pwd -P)" || return 1
   /usr/bin/find "$root" -type l -print0 | while IFS= read -r -d '' link; do
-    resolved="$(/usr/bin/realpath "$link")" || exit 1
-    [[ "$resolved" == "$root/"* ]] || exit 1
+    [[ -e "$link" ]] || exit 1
+    # 用系统 readlink 和 Bash 的物理路径解析，兼容未提供 realpath 的系统。
+    resolved="$link"
+    while [[ -L "$resolved" ]]; do
+      target="$(readlink "$resolved")" || exit 1
+      [[ "$target" != /* ]] || exit 1
+      target="${resolved%/*}/$target"
+      if [[ -d "$target" ]]; then
+        resolved="$(cd -P "$target" && pwd -P)" || exit 1
+      else
+        parent="$(cd -P "${target%/*}" && pwd -P)" || exit 1
+        resolved="$parent/${target##*/}"
+      fi
+      [[ "$resolved" == "$root/"* ]] || exit 1
+    done
   done
 }
 
@@ -126,6 +140,9 @@ apply_update() {
   if [[ "$(app_version "$target")" != "$new_version" ]]; then
     swap_apps "$target" "$candidate" || update_error "自动恢复失败，原版备份位于 $candidate"
     update_error "新版校验失败，已恢复原版本。"
+  fi
+  if [[ "$zip" == */update-??????/Deskflow-mac-arm64-update.zip ]]; then
+    /bin/rm -f "$zip" || printf '已安装更新，清理下载包失败。\n' >&2
   fi
   printf '更新完成，旧版保存在 %s。下次启动将使用新版。\n' "$candidate"
 }

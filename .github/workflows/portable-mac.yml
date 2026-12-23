@@ -35,6 +35,16 @@ jobs:
             { echo "上游基线版本不匹配" >&2; exit 1; }
           git merge-base --is-ancestor v1.27.0 HEAD
           /bin/bash -n deploy/mac/apply-update.sh
+          source deploy/mac/apply-update.sh
+          sample="$(mktemp -d "$RUNNER_TEMP/deskflow-links.XXXXXXXX")"
+          mkdir -p "$sample/app/目录"
+          ln -s 目录 "$sample/app/合法"
+          check_links "$sample/app"
+          ln -s .. "$sample/app/越界"
+          if check_links "$sample/app"; then
+            echo "错误接受了应用之外的链接" >&2
+            exit 1
+          fi
 
       - uses: ./.github/actions/install-dependencies
         with:
