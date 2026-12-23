@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ec24cefa388b8559e9ab0eed544f5d70551c7d86
+          ref: eb849dc532d0b4f2af9b91eb02796ce2ea815ef1
           fetch-depth: 0
           persist-credentials: false
 
@@ -37,9 +37,29 @@ jobs:
           git merge-base --is-ancestor v1.27.0 HEAD
           /bin/bash -n deploy/mac/apply-update.sh
 
-      - uses: ./.github/actions/install-dependencies
+      - name: 先验证系统路径和原子交换接口
+        run: |
+          set -euo pipefail
+          source deploy/mac/apply-update.sh
+          stage="$(mktemp -d "$RUNNER_TEMP/check-update.XXXXXXXX")"
+          mkdir -p "$stage/app/目录" "$stage/上一版"
+          touch "$stage/app/目录/核心"
+          ln -s 目录 "$stage/app/合法"
+          ln -s 合法/核心 "$stage/app/文件"
+          check_links "$stage/app"
+          ln -s .. "$stage/app/越界"
+          if check_links "$stage/app"; then exit 1; fi
+          is_newer_version 1.27.0.6 1.27.0.5
+          swap_apps "$stage/app" "$stage/上一版"
+          test -f "$stage/上一版/文件"
+          swap_apps "$stage/app" "$stage/上一版"
+          test -f "$stage/app/文件"
+
+      - uses: jurplel/install-qt-action@v4
         with:
-          qt-version: '6.11.3'
+          version: '6.11.3'
+          cache: true
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@16db45a70b5905ad596941b223469bc86a56901e
 
       - name: 编译 macOS 14 及以上版本
         run: |
@@ -47,18 +67,24 @@ jobs:
           version="$(git describe --long --match 'v*')"
           # 从同一 Homebrew 配方获取已校验的两种架构静态库，避免依赖用户安装 Homebrew。
           ssl="$RUNNER_TEMP/ssl-universal"
-          mkdir -p "$ssl/lib" "$RUNNER_TEMP/ssl-arm"
+          mkdir -p "$ssl/lib" "$RUNNER_TEMP/ssl-arm" "$RUNNER_TEMP/ssl-intel"
+          export HOMEBREW_NO_AUTO_UPDATE=1
           brew fetch --retry --bottle-tag=arm64_sequoia openssl@3
           arm_package="$(brew --cache --bottle-tag=arm64_sequoia openssl@3)"
           tar -xf "$arm_package" -C "$RUNNER_TEMP/ssl-arm"
           arm_lib="$(find "$RUNNER_TEMP/ssl-arm" -name libssl.a -type f -print -quit)"
           test -f "$arm_lib"
-          intel="$(brew --prefix openssl@3)"
+          brew fetch --retry --bottle-tag=sequoia openssl@3
+          intel_package="$(brew --cache --bottle-tag=sequoia openssl@3)"
+          tar -xf "$intel_package" -C "$RUNNER_TEMP/ssl-intel"
+          intel_lib="$(find "$RUNNER_TEMP/ssl-intel" -name libssl.a -type f -print -quit)"
+          test -f "$intel_lib"
+          intel="$(dirname "$(dirname "$intel_lib")")"
           cp -R "$intel/include" "$ssl/"
           cmp "$ssl/include/openssl/opensslv.h" "$(dirname "$arm_lib")/../include/openssl/opensslv.h"
           for lib in libssl.a libcrypto.a; do
             lipo -create "$intel/lib/$lib" "$(dirname "$arm_lib")/$lib" -output "$ssl/lib/$lib"
-            lipo -verify_arch x86_64 arm64 "$ssl/lib/$lib"
+            lipo "$ssl/lib/$lib" -verify_arch x86_64 arm64
           done
           cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release \
             "-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
@@ -85,7 +111,7 @@ jobs:
           for name in Deskflow deskflow-core; do
             exe="$contents/MacOS/$name"
             test -x "$exe"
-            lipo -verify_arch arm64 x86_64 "$exe"
+            lipo "$exe" -verify_arch arm64 x86_64
             otool -L "$exe" | tee "$RUNNER_TEMP/$name.libs"
             if grep -Eq '^[[:space:]]+/(Users|opt|usr/local|private|Volumes)/' "$RUNNER_TEMP/$name.libs"; then
               echo "$name 引用了构建机上的外部库" >&2
@@ -95,7 +121,7 @@ jobs:
 
           find "$contents/PlugIns" "$contents/Frameworks" -type f | while IFS= read -r binary; do
             if file -b "$binary" | grep -q 'Mach-O'; then
-              lipo -verify_arch arm64 x86_64 "$binary"
+              lipo "$binary" -verify_arch arm64 x86_64
             fi
           done
           # 先签名内层组件，再签名整个应用。签名仅用于完整性检查，未使用开发者证书或公证服务。
