@@ -27,7 +27,12 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $inputFile = [IO.File]::OpenRead($archive)
     try {
-        if ($inputFile.Length -gt $maxBytes -or (Get-FileHash -InputStream $inputFile).Hash -ne $env:DESKFLOW_DIGEST) {
+        if ($inputFile.Length -gt $maxBytes) { throw '升级包文件过大' }
+        $hasher = [Security.Cryptography.SHA256]::Create()
+        try {
+            $actual = [BitConverter]::ToString($hasher.ComputeHash($inputFile)).Replace('-', '')
+        } finally { $hasher.Dispose() }
+        if ($actual -ne $env:DESKFLOW_DIGEST) {
             throw '升级包大小或摘要不匹配'
         }
         $zip = [IO.Compression.ZipFile]::OpenRead($archive)

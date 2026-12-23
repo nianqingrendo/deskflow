@@ -74,6 +74,29 @@ private Q_SLOTS:
     QCOMPARE(queue.getSize(), window);
   }
 
+  /// 反复交替大图与小包，队列不清空，检查回收大块空间时尾部数据仍保持顺序。
+  void largeBurstsPreservePendingInput()
+  {
+    constexpr uint32_t rounds = 128;
+    const QByteArray payload(kClipboard, 'P');
+    StreamBuffer queue;
+    constexpr char first = 'a';
+    constexpr char second = 'b';
+    for (uint32_t i = 0; i < rounds; ++i) {
+      queue.write(payload.constData(), kClipboard);
+      if (i != 0) {
+        QCOMPARE(std::memcmp(queue.peek(2), "ab", 2), 0);
+        queue.pop(2);
+      }
+      queue.write(&first, sizeof(first));
+      QCOMPARE(std::memcmp(queue.peek(kClipboard), payload.constData(), kClipboard), 0);
+      queue.pop(kClipboard);
+      queue.write(&second, sizeof(second));
+      QCOMPARE(queue.getSize(), 2U);
+    }
+    QCOMPARE(std::memcmp(queue.peek(2), "ab", 2), 0);
+  }
+
   /// 每轮模拟一万次键鼠小包的写入、读取和消费。
   void benchmarkInputPackets()
   {
