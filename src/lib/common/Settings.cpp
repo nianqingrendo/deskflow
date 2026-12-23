@@ -113,11 +113,15 @@ void Settings::upgradeSettings()
   if (const auto logValue = m_settings->value(Settings::Log::Level).toString();
       !LogLevel::logLevelOptions().contains(logValue, Qt::CaseInsensitive))
     m_settings->setValue(Settings::Log::Level, defaultValue(Settings::Log::Level));
-  const auto screenKeys = m_settings->allKeys().filter("screen_");
-  for (const auto &key : screenKeys) {
-    auto newKey = key;
-    newKey.replace("screen_", "computer_");
-    m_settings->setValue(newKey, m_settings->value(key));
+  // 只转换旧组名前缀，保留新版已有的设置和设备名中的 screen_。
+  const auto legacyPrefix = QStringLiteral("screen_");
+  const auto keys = m_settings->allKeys();
+  for (const auto &key : keys) {
+    if (!key.startsWith(legacyPrefix))
+      continue;
+    const auto newKey = QStringLiteral("computer_") + key.sliced(legacyPrefix.size());
+    if (!m_settings->contains(newKey))
+      m_settings->setValue(newKey, m_settings->value(key));
   }
   for (const auto [oldKey, newKey] : m_upgradedMap.asKeyValueRange()) {
     if (m_settings->contains(newKey) || !m_settings->contains(oldKey))
@@ -131,111 +135,71 @@ void Settings::upgradeSettings()
     }
   }
 
-  // move to computers
-
-  m_settings->beginGroup("internalConfig");
-  const int screenArraySize = m_settings->beginReadArray("screens");
-  m_settings->endArray();
-  m_settings->endGroup();
-
-  for (int i = 1; i <= screenArraySize; i++) {
-    m_settings->beginGroup("internalConfig");
-    m_settings->beginReadArray("screens");
+  // 旧版网格与新版设备配置共用同一文件。先按零基索引读取，再从根组补齐缺失的键。
+  const QStringList fixKeys{
+      Computer::HalfDuplexCapsLock, Computer::HalfDuplexNumLock, Computer::HalfDuplexScrollLock,
+      Computer::XtestIsXineramaUnaware
+  };
+  const QStringList cornerKeys{
+      Computer::SwitchCornerTopLeft, Computer::SwitchCornerTopRight, Computer::SwitchCornerBottomLeft,
+      Computer::SwitchCornerBottomRight
+  };
+  const QStringList modifierKeys{
+      Computer::ModifierShift, Computer::ModifierCtrl, Computer::ModifierAlt, Computer::ModifierMeta,
+      Computer::ModifierSuper
+  };
+  // 固定 1.26 的目标值顺序。最后一项表示禁用映射，不能当作 1.27 的 AltGr 来源。
+  const QStringList modifierTargets{
+      kModifierNameShift, kModifierNameCtrl, kModifierNameAlt, kModifierNameMeta, kModifierNameSuper, kModifierNameNone
+  };
+  QVariantMap pending;
+  const int screenCount = m_settings->beginReadArray("internalConfig/screens");
+  for (int i = 0; i < screenCount; ++i) {
     m_settings->setArrayIndex(i);
-    const auto name = m_settings->value("name", {}).toString();
-
-    if (name.isEmpty()) {
-      m_settings->endArray();
-      m_settings->endGroup();
+    const auto name = m_settings->value("name").toString();
+    if (name.isEmpty())
       continue;
-    }
 
-    int switchCornerSize = 0;
-    if (m_settings->contains("switchCornerSize"))
-      switchCornerSize = m_settings->value("switchCornerSize", 0).toInt();
+    pending.insert(Computer::Name.arg(name), name);
+    pending.insert(Computer::SwitchCornerSize.arg(name), m_settings->value("switchCornerSize").toInt());
 
-    QList<bool> fixTemp;
-    if (m_settings->contains("fixArray/size")) {
-      int fixArraySize = m_settings->beginReadArray("fixArray");
-      for (int j = 0; j < fixArraySize; j++) {
+    // 按旧数组字段和目标键顺序复制布尔选项。缺项沿用默认值，无返回值或显式异常。
+    const auto readFlags = [&](const QString &field, const QStringList &destinations) -> void {
+      const int count = m_settings->beginReadArray(field + "Array");
+      for (int j = 0; j < count && j < destinations.size(); ++j) {
         m_settings->setArrayIndex(j);
-        fixTemp.append(m_settings->value("fix").toBool());
+        pending.insert(destinations.at(j).arg(name), m_settings->value(field).toBool());
       }
       m_settings->endArray();
-    }
+    };
+    readFlags("fix", fixKeys);
+    readFlags("switchCorner", cornerKeys);
 
-    QList<bool> cornerTemp;
-    if (m_settings->contains("switchCornerArray/size")) {
-      int cornerArraySize = m_settings->beginReadArray("switchCornerArray");
-      for (int j = 0; j < cornerArraySize; j++) {
-        m_settings->setArrayIndex(j);
-        cornerTemp.append(m_settings->value("switchCorner").toBool());
-      }
-      m_settings->endArray();
-    }
-
-    QList<QString> modifierTemp;
-    if (m_settings->contains("modifierArray/size")) {
-      int modifierArraySize = m_settings->beginReadArray("modifierArray");
-      for (int j = 0; j < modifierArraySize; j++) {
-        m_settings->setArrayIndex(j);
-        auto modifier = m_settings->value("modifier").toInt();
-        modifierTemp.append(
-            modifier == -1 ? valueToKeyboardModifierOption(j) : valueToKeyboardModifierOption(modifier)
-        );
-      }
-      m_settings->endArray();
-    }
-
-    QStringList aliases;
-    if (m_settings->contains("aliasArray/size")) {
-      int aliasList = m_settings->beginReadArray("aliasArray");
-      for (int j = 0; j < aliasList; j++) {
-        m_settings->setArrayIndex(j);
-        aliases.append(m_settings->value("alias").toString());
-      }
-      m_settings->endArray();
-      aliases.removeDuplicates();
+    const int modifierCount = m_settings->beginReadArray("modifierArray");
+    for (int j = 0; j < modifierCount && j < modifierKeys.size(); ++j) {
+      m_settings->setArrayIndex(j);
+      bool ok = false;
+      const int target = m_settings->value("modifier").toInt(&ok);
+      if (ok && target >= 0 && target < modifierTargets.size())
+        pending.insert(modifierKeys.at(j).arg(name), modifierTargets.at(target));
     }
     m_settings->endArray();
-    m_settings->endGroup();
 
-    // Write Settings
-    if (!m_settings->contains(Settings::Computer::Name.arg(name)))
-      m_settings->setValue(Settings::Computer::Name.arg(name), name);
-    if (!m_settings->contains(Settings::Computer::SwitchCornerSize.arg(name)))
-      m_settings->setValue(Settings::Computer::SwitchCornerSize.arg(name), switchCornerSize);
-    if (!m_settings->contains(Settings::Computer::HalfDuplexCapsLock.arg(name)))
-      m_settings->setValue(Settings::Computer::HalfDuplexCapsLock.arg(name), fixTemp.at(0));
-    if (!m_settings->contains(Settings::Computer::HalfDuplexNumLock.arg(name)))
-      m_settings->setValue(Settings::Computer::HalfDuplexNumLock.arg(name), fixTemp.at(1));
-    if (!m_settings->contains(Settings::Computer::HalfDuplexScrollLock.arg(name)))
-      m_settings->setValue(Settings::Computer::HalfDuplexScrollLock.arg(name), fixTemp.at(2));
-    if (!m_settings->contains(Settings::Computer::XtestIsXineramaUnaware.arg(name)))
-      m_settings->setValue(Settings::Computer::XtestIsXineramaUnaware.arg(name), fixTemp.at(3));
-    if (!m_settings->contains(Settings::Computer::SwitchCornerTopLeft.arg(name)))
-      m_settings->setValue(Settings::Computer::SwitchCornerTopLeft.arg(name), cornerTemp.at(0));
-    if (!m_settings->contains(Settings::Computer::SwitchCornerTopRight.arg(name)))
-      m_settings->setValue(Settings::Computer::SwitchCornerTopRight.arg(name), cornerTemp.at(1));
-    if (!m_settings->contains(Settings::Computer::SwitchCornerBottomLeft.arg(name)))
-      m_settings->setValue(Settings::Computer::SwitchCornerBottomLeft.arg(name), cornerTemp.at(2));
-    if (!m_settings->contains(Settings::Computer::SwitchCornerBottomRight.arg(name)))
-      m_settings->setValue(Settings::Computer::SwitchCornerBottomRight.arg(name), cornerTemp.at(3));
-    if (!m_settings->contains(Settings::Computer::ModifierShift.arg(name)))
-      m_settings->setValue(Settings::Computer::ModifierShift.arg(name), modifierTemp.at(0));
-    if (!m_settings->contains(Settings::Computer::ModifierCtrl.arg(name)))
-      m_settings->setValue(Settings::Computer::ModifierCtrl.arg(name), modifierTemp.at(1));
-    if (!m_settings->contains(Settings::Computer::ModifierAlt.arg(name)))
-      m_settings->setValue(Settings::Computer::ModifierAlt.arg(name), modifierTemp.at(2));
-    if (!m_settings->contains(Settings::Computer::ModifierMeta.arg(name)))
-      m_settings->setValue(Settings::Computer::ModifierMeta.arg(name), modifierTemp.at(3));
-    if (!m_settings->contains(Settings::Computer::ModifierSuper.arg(name)))
-      m_settings->setValue(Settings::Computer::ModifierSuper.arg(name), modifierTemp.at(4));
-    if (!m_settings->contains(Settings::Computer::ModifierAltGr.arg(name)))
-      m_settings->setValue(Settings::Computer::ModifierAltGr.arg(name), modifierTemp.at(5));
-    if (!m_settings->contains(Settings::Computer::Aliases.arg(name))) {
-      m_settings->setValue(Settings::Computer::Aliases.arg(name), aliases);
+    QStringList aliases;
+    const int aliasCount = m_settings->beginReadArray("aliasArray");
+    for (int j = 0; j < aliasCount; ++j) {
+      m_settings->setArrayIndex(j);
+      aliases.append(m_settings->value("alias").toString());
     }
+    m_settings->endArray();
+    aliases.removeDuplicates();
+    pending.insert(Computer::Aliases.arg(name), aliases);
+  }
+  m_settings->endArray();
+
+  for (const auto [key, value] : pending.asKeyValueRange()) {
+    if (!m_settings->contains(key))
+      m_settings->setValue(key, value);
   }
 }
 

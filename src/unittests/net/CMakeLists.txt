@@ -6,6 +6,13 @@ if(WIN32)
 endif()
 
 create_test(
+  NAME StreamBufferTests
+  DEPENDS io
+  SOURCE StreamBufferTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/io"
+)
+
+create_test(
   NAME SecureUtilsTests
   DEPENDS net
   LIBS base arch mt io ${extra_libs}

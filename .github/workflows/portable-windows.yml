@@ -1,0 +1,71 @@
+# 在隔离的 Windows 构建机上测试、对比并打包便携版，只读访问仓库。
+# SPDX-License-Identifier: MIT
+name: Windows 便携版
+on:
+  push:
+    branches: [codex/portable-settings]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      QT_QPA_PLATFORM: offscreen
+      CL: /utf-8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: amd64
+          spectre: true
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.11.3'
+          arch: win64_msvc2022_64
+          cache: true
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@16db45a70b5905ad596941b223469bc86a56901e
+      - name: 配置发布构建
+        run: |
+          if ((git rev-parse 'v1.27.0^{commit}') -ne '081f6478e654a112168879e67a41ce7d7e4ae3af') {
+            throw "上游基线版本不匹配"
+          }
+          $version = git describe --long --match 'v*'
+          $ssl = Get-ChildItem 'C:/Program Files/OpenSSL*' -Directory |
+            Where-Object { Test-Path "$_/include/openssl/ssl.h" } | Select-Object -First 1
+          if (-not $ssl) { throw "构建机没有可用的 OpenSSL 开发文件" }
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSKIP_BUILD_TESTS=ON -DBUILD_TESTS=ON -DBUILD_INSTALLER=ON "-DOPENSSL_ROOT_DIR=$($ssl.FullName)" "-DPACKAGE_VERSION_LABEL=$version"
+      - name: 编译
+        run: cmake --build build --parallel 6
+      - name: 运行全部单元测试
+        run: ctest --test-dir build/src/unittests --output-on-failure --no-tests=error
+      - name: 生成便携压缩包
+        working-directory: build
+        run: cpack -G ZIP -C Release
+      - uses: ./.github/actions/test-package
+      - name: 用相同的编译选项和输入比较两版缓冲区
+        shell: bash
+        run: |
+          set -euo pipefail
+          compare() {
+            build/src/unittests/net/StreamBufferTests.exe benchmarkInputPackets benchmarkClipboard -median 7 -o "$1",txt
+            cat "$1"
+          }
+          compare build/optimized.txt
+          git restore --source=v1.27.0 -- src/lib/io/StreamBuffer.cpp src/lib/io/StreamBuffer.h
+          cmake --build build --target StreamBufferTests --parallel 4
+          compare build/baseline.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deskflow-win-x64
+          path: |
+            build/deskflow-*-portable.zip
+            build/optimized.txt
+            build/baseline.txt
+          if-no-files-found: error

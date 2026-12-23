@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 共享键鼠的先进先出字节缓冲区，供网络和数据包分帧使用。
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -7,63 +7,29 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
-#include <list>
 #include <vector>
 
-//! FIFO of bytes
-/*!
-This class maintains a FIFO (first-in, last-out) buffer of bytes.
-*/
+/// 单线程字节队列。由调用方同步访问，修改后须重新获取读取指针。
 class StreamBuffer
 {
 public:
-  StreamBuffer() = default;
-  ~StreamBuffer() = default;
+  /// 返回前 n 个字节的只读指针。零长度返回空指针，越界抛出 std::out_of_range。
+  const void *peek(uint32_t n) const;
 
-  //! @name manipulators
-  //@{
+  /// 丢弃至多 n 个字节。无返回值，不抛异常。
+  void pop(uint32_t n) noexcept;
 
-  //! Read data without removing from buffer
-  /*!
-  Return a pointer to memory with the next \c n bytes in the buffer
-  (which must be <= getSize()).  The caller must not modify the returned
-  memory nor delete it.
-  */
-  const void *peek(uint32_t n);
-
-  //! Discard data
-  /*!
-  Discards the next \c n bytes.  If \c n >= getSize() then the buffer
-  is cleared.
-  */
-  void pop(uint32_t n);
-
-  //! Write data to buffer
-  /*!
-  Appends \c n bytes from \c data to the buffer.
-  */
+  /// 追加外部 data 的 n 个字节，无返回值。非空写入缺少数据时抛出 std::invalid_argument，
+  /// 容量越界抛出 std::length_error，内存不足抛出 std::bad_alloc。
   void write(const void *data, uint32_t n);
 
-  //@}
-  //! @name accessors
-  //@{
-
-  //! Get size of buffer
-  /*!
-  Returns the number of bytes in the buffer.
-  */
-  uint32_t getSize() const;
-
-  //@}
+  /// 无参数，返回未读取字节数，不抛异常。
+  uint32_t getSize() const noexcept;
 
 private:
-  static const uint32_t kChunkSize;
-
-  using Chunk = std::vector<uint8_t>;
-  using ChunkList = std::list<Chunk>;
-
-  ChunkList m_chunks;
-  uint32_t m_size = 0;
-  uint32_t m_headUsed = 0;
+  static constexpr std::size_t kMaxRetainedBytes = 64 * 1024;
+  std::vector<uint8_t> m_bytes;
+  std::size_t m_head = 0;
 };

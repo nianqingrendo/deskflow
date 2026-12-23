@@ -25,6 +25,9 @@ private Q_SLOTS:
   void checkCleanComputerName();
   void checkCleanComputerName_LongName();
   void checkClearState();
+  void migrateLegacyGridPreservesNewMappings();
+  void migrateLegacyModifiers_data();
+  void migrateLegacyModifiers();
 
 private:
   inline static const QString m_settingsPathTemp = QStringLiteral("tmp/test");
