@@ -216,7 +216,8 @@ void installOnExit(const VersionChecker &checker)
   }
   updater.setProgram("/bin/bash");
   updater.setArguments({"-c", QString::fromUtf8(script.readAll()), "deskflow-update", archive, digest,
-                        QDir::cleanPath(appDir + "/../.."), pid});
+                        QDir::cleanPath(appDir + "/../.."), pid, checker.stagedUpdateSignature(),
+                        checker.stagedUpdateVersion()});
 #else
   return;
 #endif

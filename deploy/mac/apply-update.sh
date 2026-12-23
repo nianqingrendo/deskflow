@@ -1,5 +1,5 @@
 #!/bin/bash
-# 退出后校验并原子交换 Deskflow.app。参数依次为 ZIP 路径、SHA-256、应用路径和父进程 PID。
+# 退出后校验并原子交换 Deskflow.app。参数为 ZIP 路径、SHA-256、应用路径、父进程 PID、发布签名和目标版本。
 # 成功保留上版应用并返回 0，失败返回非零，绝不自动启动应用或更改系统安全设置。
 # SPDX-License-Identifier: MIT
 
@@ -36,8 +36,8 @@ app_version() {
   [[ -x "$bin/Deskflow" && -x "$bin/deskflow-core" && ! -L "$bin/Deskflow" && ! -L "$bin/deskflow-core" ]] || return 1
   [[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$plist")" == org.deskflow.deskflow ]] || return 1
   [[ "$(/usr/bin/plutil -extract CFBundleExecutable raw -o - "$plist")" == Deskflow ]] || return 1
-  /usr/bin/codesign --verify --strict --deep "$app" || return 1
-  /usr/bin/codesign --verify --strict "$bin/deskflow-core" || return 1
+  /usr/bin/codesign --verify --all-architectures --strict --deep "$app" || return 1
+  /usr/bin/codesign --verify --all-architectures --strict "$bin/deskflow-core" || return 1
   /usr/bin/plutil -extract CFBundleVersion raw -o - "$plist"
 }
 
@@ -50,6 +50,44 @@ check_archive() {
     { exit 1 }
     END { if (!found) exit 1 }
   '
+}
+
+# 信任锚内嵌在当前程序中。签名覆盖下载的整个 ZIP，在解压任何成员之前验证。
+release_public_key() {
+  /bin/cat <<'PEM'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4j1yUXpdHiF8eVucGP79pPkLrAWW
+g65dgmElsGrtzAk0lvpd4sAaj/CNBRm2LfIyW3cFUE1G90+LqlFdnfHONg==
+-----END PUBLIC KEY-----
+PEM
+}
+
+verify_release() {
+  local archive="$1" signature="$2" directory="${1%/*}"
+  [[ "$signature" =~ ^[A-Za-z0-9+/]{12,96}={0,2}$ ]] || return 1
+  release_public_key > "$directory/release.pem" || return 1
+  printf '%s' "$signature" | /usr/bin/base64 -D > "$directory/release.sig" || return 1
+  /usr/bin/openssl dgst -sha256 -verify "$directory/release.pem" \
+    -signature "$directory/release.sig" "$archive" || return 1
+  /bin/rm -f "$directory/release.pem" "$directory/release.sig"
+}
+
+is_local_build() {
+  /usr/bin/codesign -dvv "$1" 2>&1 | /usr/bin/grep -Fx 'Signature=adhoc' >/dev/null
+}
+
+check_candidate() {
+  local current="$1" candidate="$2" expected="$3" exe output
+  # 仅两端都是自用临时签名时使用已验证的独立发布签名。开发者签名版仍须通过系统评估。
+  if ! is_local_build "$current" || ! is_local_build "$candidate"; then
+    /usr/sbin/spctl --assess --type execute --verbose "$candidate" ||
+      update_error "macOS 未批准此更新，现有应用保持不变。"
+  fi
+  for exe in Deskflow deskflow-core; do
+    output="$("$candidate/Contents/MacOS/$exe" --version)" ||
+      update_error "新版 $exe 无法启动，现有应用保持不变。"
+    [[ "$output" == *"$expected ("* ]] || update_error "新版 $exe 的版本与发布信息不一致。"
+  done
 }
 
 # 检查参数指定的应用内所有链接，包括 Qt 框架的版本链接。链接失效或指向包外时返回非零。
@@ -91,13 +129,13 @@ function run(paths) {
 JXA
 }
 
-# 处理四个启动参数。只清理新建的暂存副本，任何可能含有用户原版应用的目录都予以保留。
+# 处理启动参数。只清理新建的暂存副本，任何可能含有用户原版应用的目录都予以保留。
 apply_update() {
   set -euo pipefail
   export PATH=/usr/bin:/bin:/usr/sbin:/sbin
   umask 077
-  [[ $# == 4 ]] || update_error "启动参数不完整。"
-  local zip="$1" digest="$2" target="$3" pid="$4"
+  [[ $# == 6 ]] || update_error "启动参数不完整。"
+  local zip="$1" digest="$2" target="$3" pid="$4" signature="$5" expected="$6"
   local parent stage candidate copied checksum old_version new_version ticket
   local -r wait_limit=60
   [[ "$zip" == /* && -f "$zip" && ! -L "$zip" && "$digest" =~ ^[0-9a-f]{64}$ ]] ||
@@ -117,6 +155,7 @@ apply_update() {
   /usr/bin/ditto "$zip" "$copied" || update_error "无法暂存更新包。"
   checksum="$(/usr/bin/shasum -a 256 < "$copied")" || update_error "无法计算更新包摘要。"
   [[ "${checksum%% *}" == "$digest" ]] || update_error "更新包摘要不匹配，原版本保留。"
+  verify_release "$copied" "$signature" || update_error "更新包发布签名无效，原版本保留。"
   for ((ticket = 0; ticket < wait_limit; ++ticket)); do
     kill -0 "$pid" 2>/dev/null || break
     /bin/sleep 1
@@ -130,8 +169,8 @@ apply_update() {
   check_links "$candidate" || update_error "更新包包含无效的应用链接。"
   new_version="$(app_version "$candidate")" || update_error "新应用的标识或签名不正确。"
   is_newer_version "$new_version" "$old_version" || update_error "更新版本没有高于已安装版本。"
-  /usr/sbin/spctl --assess --type execute --verbose "$candidate" ||
-    update_error "macOS 未批准此更新。请使用经过开发者签名和公证的版本，现有应用保持不变。"
+  [[ "$new_version" == "$expected" ]] || update_error "更新包版本与发布信息不一致。"
+  check_candidate "$target" "$candidate" "$expected"
   [[ "$(app_version "$target")" == "$old_version" ]] || update_error "安装目录在更新期间已变化。"
 
   # 从此处开始，暂存目录可能保存旧版。即使进程被中断也不能删除它。

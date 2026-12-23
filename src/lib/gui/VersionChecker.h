@@ -28,9 +28,10 @@ public:
   // 用户启用检查时发起一次请求，重复调用不会并发下载。
   void checkLatest();
 
-  // 仅在完整校验后返回路径、四段版本号和小写十六进制 SHA-256，否则为空。
+  // 仅在暂存包的长度和 SHA-256 校验通过后提供安装参数，签名由 Mac 安装器核验。
   QString stagedUpdatePath() const { return m_stagedPath; }
   QString stagedUpdateVersion() const { return m_stagedPath.isEmpty() ? QString{} : m_release.version; }
+  QString stagedUpdateSignature() const { return m_stagedPath.isEmpty() ? QString{} : m_release.signature; }
   QByteArray stagedUpdateSha256() const { return m_stagedPath.isEmpty() ? QByteArray{} : m_release.sha256; }
 
   // 仅在退出安装器启动成功后转交暂存目录清理责任，未交接的文件自动删除。
@@ -47,6 +48,7 @@ private:
   struct Release
   {
     QString version;
+    QString signature;
     QUrl url;
     QByteArray sha256;
     qint64 size = 0;

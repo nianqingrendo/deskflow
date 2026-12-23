@@ -30,14 +30,34 @@ constexpr int kHttpOk = 200;
 constexpr int kHttpFound = 302;
 constexpr int kVersionSegments = 4;
 const auto kTagPrefix = QStringLiteral("df-");
+const auto kMacAsset = QStringLiteral("Deskflow-mac-arm64-update.zip");
+
+// 发布正文只允许一个独立的签名行。这里限定编码，安装时再用固定公钥验签。
+QString macReleaseSignature(const QString &body)
+{
+  constexpr auto kMinDerSize = 8;
+  constexpr auto kMaxDerSize = 72;
+  if (body.count(QStringLiteral("deskflow-mac-signature"), Qt::CaseInsensitive) != 1)
+    return {};
+
+  static const QRegularExpression pattern(
+      QStringLiteral(R"((?:\A|\n)<!-- deskflow-mac-signature-v1:([A-Za-z0-9+/]+={0,2}) -->(?=\r?\n|\z))")
+  );
+  const auto signature = pattern.match(body).captured(1);
+  const auto encoded = signature.toLatin1();
+  const auto der = QByteArray::fromBase64(encoded, QByteArray::AbortOnBase64DecodingErrors);
+  if (der.size() < kMinDerSize || der.size() > kMaxDerSize || der.toBase64() != encoded)
+    return {};
+  return signature;
+}
 
 // 仅在可退出升级的平台返回固定文件名，安装版及其余平台只通知。
 QString platformAsset()
 {
 #if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
   return Settings::isPortableMode() ? QStringLiteral("Deskflow-win-x64-update.zip") : QString{};
-#elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
-  return QStringLiteral("Deskflow-mac-arm64-update.zip");
+#elif defined(Q_OS_MACOS) && (defined(Q_PROCESSOR_ARM_64) || defined(Q_PROCESSOR_X86_64))
+  return kMacAsset;
 #else
   return {};
 #endif
@@ -67,6 +87,12 @@ VersionChecker::parseRelease(const QByteArray &json, const QString &current, con
   result.version = version;
   if (asset.isEmpty())
     return result;
+
+  if (asset == kMacAsset) {
+    result.signature = macReleaseSignature(root.value("body").toString());
+    if (result.signature.isEmpty())
+      return result;
+  }
 
   const auto expected = kUrlReleases + QStringLiteral("/download/") + tag + "/" + asset;
   static const QRegularExpression digestPattern(QStringLiteral(R"(\Asha256:([a-fA-F0-9]{64})\z)"));

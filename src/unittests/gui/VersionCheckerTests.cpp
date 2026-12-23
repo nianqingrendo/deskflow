@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QTest>
 
 #include "common/UrlConstants.h"
@@ -18,6 +19,8 @@ const auto kMac = QStringLiteral("Deskflow-mac-arm64-update.zip");
 const auto kCurrent = QStringLiteral("1.27.0.9");
 const auto kVersion = QStringLiteral("1.27.0.10");
 const auto kTag = QStringLiteral("df-1.27.0.10");
+const auto kSignature = QStringLiteral("MAYCAQECAQE=");
+const auto kSignatureLine = QStringLiteral("<!-- deskflow-mac-signature-v1:") + kSignature + " -->";
 const auto kDigest = QByteArrayLiteral("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 const auto kDownload = QStringLiteral("https://github.com/nianqingrendo/deskflow/releases/download/df-1.27.0.10/");
 constexpr auto kMetadataLimit = 1024 * 1024;
@@ -38,7 +41,7 @@ QJsonObject asset(const QString &name)
 // 将给定的附件列表包装为正式发布 JSON。
 QJsonObject release(const QJsonArray &assets)
 {
-  return {{"tag_name", kTag}, {"draft", false}, {"prerelease", false}, {"assets", assets}};
+  return {{"tag_name", kTag}, {"draft", false}, {"prerelease", false}, {"body", kSignatureLine}, {"assets", assets}};
 }
 } // namespace
 
@@ -60,6 +63,7 @@ private Q_SLOTS:
       QCOMPARE(latest.version, kVersion);
       QCOMPARE(latest.url, QUrl(kDownload + name));
       QCOMPARE(latest.sha256, kDigest);
+      QCOMPARE(latest.signature, name == kMac ? kSignature : QString{});
       QCOMPARE(latest.size, 3);
     }
     const auto notification = VersionChecker::parseRelease(json, kCurrent, {});
@@ -68,6 +72,41 @@ private Q_SLOTS:
     QVERIFY(VersionChecker::parseRelease(json, kVersion, kWindows).version.isEmpty());
     QVERIFY(VersionChecker::parseRelease(json, "1.27.1.0", kWindows).version.isEmpty());
     QVERIFY(VersionChecker::parseRelease(json, "1.27.0", kWindows).version.isEmpty());
+  }
+
+  void acceptsMacSignatureWithUnixAndWindowsNewlines()
+  {
+    auto root = release({asset(kMac)});
+    for (const auto &newline : {QStringLiteral("\n"), QStringLiteral("\r\n")}) {
+      root.insert("body", QStringLiteral("更新说明") + newline + kSignatureLine + newline + "结束");
+      const auto latest = VersionChecker::parseRelease(QJsonDocument(root).toJson(), kCurrent, kMac);
+      QCOMPARE(latest.signature, kSignature);
+      QCOMPARE(latest.url, QUrl(kDownload + kMac));
+    }
+  }
+
+  void onlyNotifiesMacForMissingAmbiguousOrNonCanonicalSignatures()
+  {
+    auto root = release({asset(kMac), asset(kWindows)});
+    const auto oversized = QString::fromLatin1(QByteArray(73, 'a').toBase64());
+    const QStringList bodies = {
+        {}, "unsigned", "prefix " + kSignatureLine, kSignatureLine + " suffix",
+        kSignatureLine + "\n" + kSignatureLine, kSignatureLine + "\r\n" + kSignatureLine.toUpper(),
+        kSignatureLine + "\n<!-- deskflow-mac-signature-v2:bad -->",
+        "<!-- deskflow-mac-signature-v1:MAYCAQECAQF= -->",
+        "<!-- deskflow-mac-signature-v1:MAYCAQECAQE -->",
+        "<!-- deskflow-mac-signature-v1:MAYC AQECAQE= -->",
+        "<!-- deskflow-mac-signature-v1:YWJj -->",
+        "<!-- deskflow-mac-signature-v1:" + oversized + " -->"
+    };
+    for (const auto &body : bodies) {
+      root.insert("body", body.isNull() ? QJsonValue(QJsonValue::Undefined) : QJsonValue(body));
+      const auto json = QJsonDocument(root).toJson();
+      const auto mac = VersionChecker::parseRelease(json, kCurrent, kMac);
+      QCOMPARE(mac.version, kVersion);
+      QVERIFY2(mac.url.isEmpty() && mac.signature.isEmpty(), qPrintable(body));
+      QCOMPARE(VersionChecker::parseRelease(json, kCurrent, kWindows).url, QUrl(kDownload + kWindows));
+    }
   }
 
   // 缺少状态、草稿、预发布和带后缀或越界的版本都不得触发通知。
@@ -165,6 +204,7 @@ private Q_SLOTS:
     QVERIFY(checker.appendData(kOk, "a"));
     QVERIFY(checker.appendData(kOk, "bc"));
     QVERIFY(checker.stagedUpdatePath().isEmpty());
+    QVERIFY(checker.stagedUpdateSignature().isEmpty());
     QVERIFY(checker.finishPackage());
     QVERIFY(checker.m_directory->autoRemove());
     checker.handOff();
@@ -173,6 +213,7 @@ private Q_SLOTS:
     QCOMPARE(checker.stagedUpdatePath(), checker.m_directory->filePath(kMac));
     QCOMPARE(checker.stagedUpdateVersion(), kVersion);
     QCOMPARE(checker.stagedUpdateSha256(), kDigest);
+    QCOMPARE(checker.stagedUpdateSignature(), kSignature);
     QFile file(checker.stagedUpdatePath());
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), QByteArrayLiteral("abc"));
