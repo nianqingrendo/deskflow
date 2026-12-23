@@ -3,7 +3,11 @@
 name: Windows 便携版
 on:
   push:
-    branches: [codex/portable-settings]
+    branches: [codex/windows]
+    # 只调整说明或工作流时不生成新的客户端版本。
+    paths-ignore:
+      - '**.md'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:

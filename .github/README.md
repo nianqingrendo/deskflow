@@ -1,16 +1,17 @@
-# Deskflow 自维护分支
+# Deskflow 自维护版 · Windows x64
 
-基于上游 v1.27.0，适用于 Windows x64 键鼠控制 Apple Silicon Mac。[获取自维护正式版](https://github.com/nianqingrendo/deskflow/releases/latest) · [Windows 构建及测试](workflows/portable-windows.yml) · [macOS 构建及测试](workflows/portable-mac.yml)
+基于上游 v1.27.0，适用于 Windows x64 键鼠控制 Mac。[查看正式版本](https://github.com/nianqingrendo/deskflow/releases) · [Windows 构建及测试](workflows/portable-windows.yml)
+
+本分支 `codex/windows` 仅用于 Windows。产品源码变动时运行 Windows 编译、测试和打包。仅修改文档或工作流时不生成客户端包。正式发布只附带 `Deskflow-win-x64-portable.zip`、`Deskflow-win-x64-update.zip` 和 `SHA256SUMS.txt`。Mac 在独立分支和设备上维护，发布时不覆盖其他平台的标签或文件。
 
 ## 首次安装
 
 - Windows 请将带 `portable` 的 ZIP 解压到独立、可写的固定目录，保留 `settings/Deskflow.conf`，在该目录运行 `.\deskflow.exe`。已有配置先备份整个 `settings`，其中含本机证书，请勿上传。便携版不支持在登录屏幕或 UAC 提示中提供服务。
-- macOS 14 及以上的 Apple Silicon 设备请使用 DMG，将 Deskflow.app 拖入“应用程序”，运行 `open /Applications/Deskflow.app`。首次运行请按系统提示授予辅助功能权限。当前构建采用临时签名，未获 Apple 公证。[macOS 安全策略](https://support.apple.com/zh-cn/102445)可能阻止运行或自动替换，请保留可用的旧版。
 - 成品包包含程序依赖，无需安装开发工具。选定服务端和客户端，设置屏幕位置和服务端地址，核对 TLS 指纹后连接。不要复制其他设备的私钥。
 
 ## 键位与文件
 
-在 Windows 服务端添加名称含 Mac、MacBook、Mac-mini 或 iMac 等独立片段的新设备时，会预设 Ctrl → Command、Win → Control、Alt 和 Alt Gr → Option。名称不匹配时，在设备设置中选择“应用 Mac 键位”。手动保存的键位优先。
+Windows 服务端可通过对端的平台提示识别 Mac。新设备在自动模式下使用 Ctrl → Command、Win → Control、Alt 和 Alt Gr → Option。旧客户端仍支持名称识别，名称不匹配时可在设备设置中选择“应用 Mac 键位”。手动保存的键位优先。
 
 用文件菜单或托盘的“设置共享文件夹”指定路径，之后点“打开共享文件夹”，或在窗口内按 Ctrl+Shift+O。Windows 支持本地目录与 UNC，macOS 支持已挂载目录和不含凭据的 SMB 地址。目录位置仅保存在当前设备。共享依赖已有网络和系统权限。文件由资源管理器或 Finder 复制，不经键鼠连接传输。
 
@@ -24,10 +25,10 @@
 
 ## 从源码构建
 
-完整依赖版本与命令见上方两个工作流。Windows 使用 Visual Studio 2022 C++ 开发环境、Ninja、CMake、Qt 6.11.3 和 OpenSSL 3，macOS 使用 Xcode 开发工具、CMake、Qt 6.11.3 和 Homebrew OpenSSL 3。Qt 未在搜索路径中时设置 `CMAKE_PREFIX_PATH`，OpenSSL 对应 `OPENSSL_ROOT_DIR`。使用含上游标签的完整 Git 历史，以生成第四段版本号。
+完整依赖版本与命令见上方 Windows 工作流。使用 Visual Studio 2022 C++ 开发环境、Ninja、CMake、Qt 6.11.3 和 OpenSSL 3。Qt 未在搜索路径中时设置 `CMAKE_PREFIX_PATH`，OpenSSL 对应 `OPENSSL_ROOT_DIR`。使用含上游标签的完整 Git 历史，以生成第四段版本号。
 
 ```sh
-git clone --branch codex/portable-settings https://github.com/nianqingrendo/deskflow.git
+git clone --branch codex/windows https://github.com/nianqingrendo/deskflow.git
 cd deskflow
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON -DSKIP_BUILD_TESTS=ON -DBUILD_INSTALLER=ON
 cmake --build build --parallel 4
