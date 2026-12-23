@@ -215,8 +215,8 @@ bool showUpdateCheckOption(QWidget *parent)
   message.setText(
       QObject::tr(
           "<p>允许 %1 在启动时及每天联网检查自维护正式版吗？</p>"
-          "<p>Windows x64 便携版和 Apple Silicon 版将自动下载、校验，并在退出时尝试安装。"
-          "系统未批准更新时保留原版。</p><pre>%2</pre>"
+          "<p>Windows x64 便携版和 Mac 通用版会分别检查更新，下载后在退出时核验并安装。"
+          "Mac 更新包须通过发布签名验证。核验失败时保留原版。</p><pre>%2</pre>"
       ).arg(kAppName, kUrlUpdateCheck)
   );
 

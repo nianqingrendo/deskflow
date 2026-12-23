@@ -1,11 +1,11 @@
 # Deskflow 自维护分支
 
-基于上游 v1.27.0，适用于 Windows x64 键鼠控制 Apple Silicon Mac。[获取自维护正式版](https://github.com/nianqingrendo/deskflow/releases/latest) · [Windows 构建及测试](workflows/portable-windows.yml) · [macOS 构建及测试](workflows/portable-mac.yml)
+基于上游 v1.27.0，适用于 Windows x64 键鼠控制 Apple Silicon 或 Intel Mac。[Mac 通用版](https://github.com/nianqingrendo/deskflow/releases?q=df-mac-) · [Windows 便携版](https://github.com/nianqingrendo/deskflow/releases/latest) · [Windows 构建及测试](workflows/portable-windows.yml) · [macOS 构建及测试](workflows/portable-mac.yml)
 
 ## 首次安装
 
 - Windows 请将带 `portable` 的 ZIP 解压到独立、可写的固定目录，保留 `settings/Deskflow.conf`，在该目录运行 `.\deskflow.exe`。已有配置先备份整个 `settings`，其中含本机证书，请勿上传。便携版不支持在登录屏幕或 UAC 提示中提供服务。
-- macOS 14 及以上的 Apple Silicon 设备请使用 DMG，将 Deskflow.app 拖入“应用程序”，运行 `open /Applications/Deskflow.app`。首次运行请按系统提示授予辅助功能权限。当前构建采用临时签名，未获 Apple 公证。[macOS 安全策略](https://support.apple.com/zh-cn/102445)可能阻止运行或自动替换，请保留可用的旧版。
+- macOS 14 及以上请使用通用 DMG（文件名保留 arm64 以兼容旧版更新器），将 Deskflow.app 拖入“应用程序”，运行 `open /Applications/Deskflow.app`。首次运行请按系统提示授予辅助功能权限。自用版采用本地代码签名，未获 Apple 公证。更新后若无法启动，请在“隐私与安全性 → 辅助功能”中移除旧条目，重新添加应用程序目录中的 Deskflow。[macOS 安全策略](https://support.apple.com/zh-cn/102445)可能阻止运行或自动替换，请保留可用的旧版。
 - 成品包包含程序依赖，无需安装开发工具。选定服务端和客户端，设置屏幕位置和服务端地址，核对 TLS 指纹后连接。不要复制其他设备的私钥。
 
 ## 键位与文件
@@ -18,16 +18,38 @@
 
 ## 更新、验证与回退
 
-在设置中启用自维护正式版检查后，启动时及每 24 小时访问本仓库 GitHub Releases API。只接受 `df-` 开头、四段版本号更高的正式发布。支持的平台自动下载对应更新 ZIP 并核对长度与 GitHub 提供的 SHA-256。摘要可验证下载完整性，无法替代独立的发行者签名。关闭选项可停止自动安装。
+在设置中启用自维护正式版检查后，启动时及每 24 小时检查一次。Mac 通过 GitHub 内容接口读取 [mac-updates 分支的 latest.json](https://github.com/nianqingrendo/deskflow/blob/mac-updates/latest.json)，只接受 `df-mac-` 版本。Windows 继续读取仓库的 Latest，仅接受 `df-` 加四段数字。两端都忽略预发布、同版本和旧版本。支持的平台自动下载对应更新 ZIP 并核对长度与 GitHub 提供的 SHA-256。摘要可验证下载完整性，无法替代独立的发行者签名。关闭选项可停止自动安装。
 
-选择“退出”后安装，隐藏到托盘不会触发。下次手动启动时加载新版。Windows 便携版保留同级 `Deskflow-previous-*` 备份，日志在本机应用数据目录下的 `update-*/update.log`。macOS 还验证应用签名和系统策略，成功后在同级隐藏目录 `.deskflow-update.*/Deskflow.app` 留存备份。回退前退出程序，保留现有目录并将备份移回原路径。
+选择“退出”后安装，隐藏到托盘不会触发。下次手动启动时加载新版。Windows 便携版保留同级 `Deskflow-previous-*` 备份，日志在本机应用数据目录下的 `update-*/update.log`。macOS 在解压前用内置的 P-256 公钥验证整个 ZIP 的发布签名，随后检查应用标识、代码签名、目标版本和两个程序的启动情况。开发者签名版本还要求通过系统评估。成功后在同级隐藏目录 `.deskflow-update.*/Deskflow.app` 留存备份。回退前退出程序，保留现有目录并将备份移回原路径。
+
+### 自用版 Mac 更新签名
+
+旧版 1.27.0.6 的内置更新器要求系统批准新应用。首次升级到独立发布签名版本时请手动安装，之后可使用退出更新。启动仍受系统安全策略约束，辅助功能可能需要重新授权。若发布说明缺少签名，支持独立签名的 Mac 客户端只提示新版。
+
+维护者应在发布前核对工作流提交、双架构测试和下载的 SHA-256。使用原发布 Mac 在仓库根目录运行以下命令，将输出的整行 HTML 注释单独放入对应 GitHub Release 正文，保留原始 ZIP。
+
+```sh
+swift deploy/mac/sign-update.swift sign /path/to/Deskflow-mac-arm64-update.zip
+```
+
+发布 Mac 版本时使用 `df-mac-` 加应用的四段版本号，使用 `gh release create --latest=false` 或在发布页面取消“Set as the latest release”。保留 `Deskflow-mac-arm64-update.zip` 这个固定文件名。发布后核对 Windows Latest 未变，再从公开的发布页面生成清单。例如，在 `mac-updates` 分支的独立工作目录执行以下命令，将 `tag` 换成本次版本。
+
+```sh
+tag=df-mac-1.27.0.12
+gh api "repos/nianqingrendo/deskflow/releases/tags/$tag" --jq \
+  '{tag_name,draft,prerelease,body,assets:[.assets[] | select(.name=="Deskflow-mac-arm64-update.zip") | {name,state,size,digest,browser_download_url}]}' > latest.json
+```
+
+清单应包含唯一的 Mac 更新包、正确摘要、正式版本和签名行。核对后仅向 `mac-updates` 分支提交该文件，随后按客户端的 GitHub 内容接口回读。不要将此清单合入代码分支。
+
+私钥由该 Mac 的安全隔区保护。钥匙串保存加密引用，仓库只包含公钥。丢失密钥后无法为已有安装签发更新。更换发布设备时应先用旧密钥签发包含新公钥的过渡版，否则需要手动重新安装。首次为独立分支配置密钥时可运行 `swift deploy/mac/sign-update.swift init`，将打印的公钥写入安装脚本的 `release_public_key`。
 
 ## 从源码构建
 
-完整依赖版本与命令见上方两个工作流。Windows 使用 Visual Studio 2022 C++ 开发环境、Ninja、CMake、Qt 6.11.3 和 OpenSSL 3，macOS 使用 Xcode 开发工具、CMake、Qt 6.11.3 和 Homebrew OpenSSL 3。Qt 未在搜索路径中时设置 `CMAKE_PREFIX_PATH`，OpenSSL 对应 `OPENSSL_ROOT_DIR`。使用含上游标签的完整 Git 历史，以生成第四段版本号。
+完整依赖版本与命令见上方两个工作流。Windows 使用 Visual Studio 2022 C++ 开发环境、Ninja、CMake、Qt 6.11.3 和 OpenSSL 3，macOS 使用 Xcode 开发工具、CMake、Qt 6.11.3，通用构建从同一份经过校验的 OpenSSL 3 源码编译两种架构。Qt 未在搜索路径中时设置 `CMAKE_PREFIX_PATH`，OpenSSL 对应 `OPENSSL_ROOT_DIR`。使用含上游标签的完整 Git 历史，以生成第四段版本号。
 
 ```sh
-git clone --branch codex/portable-settings https://github.com/nianqingrendo/deskflow.git
+git clone --branch codex/mac-signed-updates https://github.com/nianqingrendo/deskflow.git
 cd deskflow
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON -DSKIP_BUILD_TESTS=ON -DBUILD_INSTALLER=ON
 cmake --build build --parallel 4
@@ -67,7 +89,7 @@ TLS encryption is enabled by default. Wayland is supported. Clipboard sharing is
 
 > [!TIP]
 > For macOS users, the easiest way to install and stay up to date is to use [Homebrew](https://brew.sh) with our [homebrew-tap](https://github.com/deskflow/homebrew-tap).
-> macOS reports unsigned apps as damaged. This occurs because we do not use an Apple certificate for notarization. Clear the quarantine attribute to run the app: `xattr -c Deskflow.app`
+> macOS reports unsigned apps as damaged. This occurs because we do not use an Apple certificate for notarization. Review the source and follow [Apple’s guidance](https://support.apple.com/102445).
 
 To use Deskflow, download one of our [packages](https://github.com/deskflow/deskflow/releases), install `deskflow` (from your package repository), or [build it](https://github.com/deskflow/deskflow/wiki/Building) from source.
 
@@ -129,7 +151,7 @@ When prompted by the OS, go to the settings and enable the access.
 If you are upgrading and you already have `Deskflow` or `deskflow`
 on the allowed list you will need to manually remove them before accessibility access can be granted to the new version.
 
-macOS users who download directly from releases may need to run `xattr -c /Applications/Deskflow.app` after copying the app to the `Applications` dir.
+For this fork, follow [Apple’s guidance on opening downloaded apps](https://support.apple.com/102445) and the installation instructions above.
 
 It is recommended to install Deskflow using [Homebrew](https://brew.sh) from our [homebrew-tap](https://github.com/deskflow/homebrew-tap)
 

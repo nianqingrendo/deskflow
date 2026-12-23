@@ -371,7 +371,7 @@ void MainWindow::connectSlots()
   connect(m_statusBar, &StatusBar::requestUpdateVersion, this, &MainWindow::openGetNewVersionUrl);
   connect(&m_versionChecker, &VersionChecker::updateFound, m_statusBar, &StatusBar::updateFound);
   connect(&m_versionChecker, &VersionChecker::updateReady, this, [this](const QString &version, const QString &) {
-    m_trayIcon->showMessage(kAppName, tr("自维护版 %1 已下载并通过校验，将在退出时尝试安装。").arg(version));
+    m_trayIcon->showMessage(kAppName, tr("自维护版 %1 已下载。请从菜单选择“退出”，核验通过后将安装更新。").arg(version));
   });
   auto *updateTimer = new QTimer(this);
   connect(updateTimer, &QTimer::timeout, &m_versionChecker, &VersionChecker::checkLatest);
