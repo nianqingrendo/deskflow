@@ -1,9 +1,9 @@
 # 在隔离的 Windows 构建机上测试、对比并打包便携版，只读访问仓库。
 # SPDX-License-Identifier: MIT
-name: Windows 便携版
+name: 旧版剪贴板排队复现
 on:
   push:
-    branches: [codex/portable-settings]
+    branches: [codex/clipboard-regression]
   workflow_dispatch:
 
 permissions:
@@ -41,50 +41,7 @@ jobs:
             Where-Object { Test-Path "$_/include/openssl/ssl.h" } | Select-Object -First 1
           if (-not $ssl) { throw "构建机没有可用的 OpenSSL 开发文件" }
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSKIP_BUILD_TESTS=ON -DBUILD_TESTS=ON -DBUILD_INSTALLER=ON "-DOPENSSL_ROOT_DIR=$($ssl.FullName)" "-DPACKAGE_VERSION_LABEL=$version"
-      - name: 编译
-        run: cmake --build build --parallel 6
-      - name: 运行全部单元测试
-        run: ctest --test-dir build/src/unittests --output-on-failure --no-tests=error
-      - name: 生成便携压缩包
-        working-directory: build
-        run: cpack -G ZIP -C Release
-      - uses: ./.github/actions/test-package
-      - name: 核对空白配置并生成不带用户设置的自动更新包
-        run: |
-          $core = @(Get-ChildItem tmp/deskflow-pkg -Recurse -File -Filter deskflow-core.exe)
-          if ($core.Count -ne 1) { throw '便携包内缺少唯一核心程序' }
-          $root = $core[0].Directory.FullName
-          $config = @(Get-ChildItem "$root/settings" -Force -Recurse -File)
-          if ($config.Count -ne 1 -or $config[0].Name -ne 'Deskflow.conf' -or
-              [IO.File]::ReadAllText($config[0].FullName).Trim()) { throw '便携包存在非空配置' }
-          $version = '1.27.0.' + (git rev-list --count v1.27.0..HEAD)
-          foreach ($exe in @('deskflow.exe','deskflow-core.exe')) {
-            if ((Get-Item "$root/$exe").VersionInfo.ProductVersion -ne $version) { throw '便携包版本不一致' }
-          }
-          $stage = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/deskflow-update").FullName
-          Get-ChildItem -LiteralPath $root -Force | Where-Object { $_.Name -ne 'settings' } | Copy-Item -Destination $stage -Recurse
-          if (Test-Path "$stage/settings") { throw '更新包不能含有设置目录' }
-          [IO.Compression.ZipFile]::CreateFromDirectory($stage, "$PWD/build/Deskflow-win-x64-update.zip")
-      - name: 用相同的编译选项和输入比较两版缓冲区
-        run: |
-          $bench = 'build/src/unittests/net/StreamBufferTests.exe'
-          & $bench benchmarkInputPackets benchmarkClipboard -median 7 -o 'build/optimized.txt,txt'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & 'build/src/unittests/deskflow/ClipboardTests.exe' benchmarkClipboardSize benchmarkSerializedSize -median 7 -o 'build/clipboard.txt,txt'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          # 便携包已完成测试，仅在一次性构建机中还原基线缓冲区进行对照。
-          git restore --source=v1.27.0 -- src/lib/io/StreamBuffer.cpp src/lib/io/StreamBuffer.h
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build build --target StreamBufferTests --parallel 4
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $bench benchmarkInputPackets benchmarkClipboard -median 7 -o 'build/baseline.txt,txt'
-      - uses: actions/upload-artifact@v7
-        with:
-          name: deskflow-win-x64
-          path: |
-            build/deskflow-*-portable.zip
-            build/Deskflow-win-x64-update.zip
-            build/optimized.txt
-            build/baseline.txt
-            build/clipboard.txt
-          if-no-files-found: error
+      - name: 只编译旧版剪贴板回归用例
+        run: cmake --build build --target ClipboardChunksTests --parallel 6
+      - name: 验证旧版阻塞现象
+        run: build/src/unittests/deskflow/ClipboardChunksTests.exe backlogBeforeInput

@@ -183,6 +183,22 @@ void ClipboardChunksTests::initTestCase()
   m_log.setFilter(LogLevel::Level::Debug);
 }
 
+/// 统计首个输入事件前的积压，只使用合成数据。无参数或返回值，分配失败抛出 std::bad_alloc。
+void ClipboardChunksTests::backlogBeforeInput()
+{
+  constexpr size_t maxBytes = 100 * 1024 * 1024;
+  constexpr uint32_t replacements = 10000;
+  ClipboardQueue queue;
+  const std::string data(maxBytes, 'A');
+  StreamChunker::sendClipboard(data, data.size(), kClipboardClipboard, 0, &queue, this);
+  qInfo() << "单份大剪贴板的待处理事件" << queue.chunks.size();
+  const std::string small("B");
+  for (uint32_t i = 1; i <= replacements; ++i)
+    StreamChunker::sendClipboard(small, small.size(), kClipboardClipboard, i, &queue, this);
+  qInfo() << "连续更新后的待处理事件" << queue.chunks.size();
+  QVERIFY(queue.chunks.size() > 1);
+}
+
 void ClipboardChunksTests::startFormatData()
 {
   ClipboardID id = 0;

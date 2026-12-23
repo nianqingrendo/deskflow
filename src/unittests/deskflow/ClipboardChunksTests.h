@@ -14,6 +14,7 @@ class ClipboardChunksTests : public QObject
 private Q_SLOTS:
   // Test are run in order top to bottom
   void initTestCase();
+  void backlogBeforeInput();
   void startFormatData();
   void formatDataChunk();
   void sendOwnedChunks_data();
