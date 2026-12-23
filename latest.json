@@ -1,0 +1,15 @@
+{
+  "tag_name": "df-mac-1.27.0.12",
+  "draft": false,
+  "prerelease": false,
+  "body": "# 更新日志（2026-12-23）\n\n**一、Mac 安装与签名**\n\n1. 修复主程序和键鼠共享进程加载 Qt 库时被 macOS 拒绝的问题，并检查两个程序能否从更新包和磁盘镜像正常启动。\n2. 自用版采用本机代码签名，未获 Apple 公证，首次启动或更新后可能需要在“系统设置 → 隐私与安全性 → 辅助功能”重新添加 Deskflow。\n3. 在 macOS 14 及以上首次安装或从旧版 1.27.0.6 升级时，请下载 [Mac 安装镜像](https://github.com/nianqingrendo/deskflow/releases/download/df-mac-1.27.0.12/Deskflow-mac-arm64.dmg)，退出旧版后将 Deskflow 拖入“应用程序”。\n\n**二、Mac 独立更新**\n\n1. Mac 从独立清单检查新版，Windows 便携版继续使用仓库的 Latest 入口。\n2. 启用自动检查后，程序在启动时及每 24 小时检查更新，下载完成后请从托盘菜单选择“退出”，仅关闭窗口不会安装。\n3. 更新前校验发布签名、文件摘要和目标版本，成功后在应用同级的隐藏目录 `.deskflow-update.*/Deskflow.app` 保留上一版，再次启动即可使用新版。\n\n**三、验证范围**\n\n1. 本次从[对应源码](https://github.com/nianqingrendo/deskflow/commit/0f16c52bba4be612668ad763abcaeb869e004af5)在 Apple Silicon 本机构建，32 项单元测试通过，已验证签名升级、旧版备份及无效更新拒绝。\n2. 安装包包含 arm64 和 x86_64，已在 Apple Silicon 上原生运行，强制使用 Rosetta 时转译缓存会被加载限制拒绝，请使用默认启动方式，Intel 真机尚未验证。\n\n<!-- deskflow-mac-signature-v1:MEQCICIm42fsWRVMONVy1KzrM6yd2dtRO8Uo9o5eC/TYwe5CAiAIcDvDzP3QHG2acIFlwkiEZUr5iJOc/KjwNqcB4Bk+Ag== -->\n",
+  "assets": [
+    {
+      "name": "Deskflow-mac-arm64-update.zip",
+      "state": "uploaded",
+      "size": 34276484,
+      "digest": "sha256:006d952b8783903bad45cc8ad11a9cef8974940935bdbf307fa3cccca27567c6",
+      "browser_download_url": "https://github.com/nianqingrendo/deskflow/releases/download/df-mac-1.27.0.12/Deskflow-mac-arm64-update.zip"
+    }
+  ]
+}
