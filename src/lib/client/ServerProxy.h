@@ -14,6 +14,7 @@
 #include "deskflow/ClipboardChunk.h"
 #include "deskflow/ClipboardTypes.h"
 #include "deskflow/KeyTypes.h"
+#include "deskflow/StreamChunker.h"
 
 class Client;
 class ClientInfo;
@@ -51,7 +52,7 @@ public:
   void onInfoChanged();
   bool onGrabClipboard(ClipboardID);
   /// 分块发送剪贴板 id 对应的已编码 data。无返回值，分配失败可抛出 std::bad_alloc。
-  void onClipboardChanged(ClipboardID id, const std::string &data);
+  void onClipboardChanged(ClipboardID id, const std::shared_ptr<const std::string> &data);
 
   //@}
 
@@ -65,6 +66,7 @@ protected:
 
   virtual ConnectionResult parseHandshakeMessage(const uint8_t *code);
   virtual ConnectionResult parseMessage(const uint8_t *code);
+  int16_t m_infoPlatform = 0;
   void keyDown(uint16_t id, uint16_t mask, uint16_t button, const std::string &lang);
   void keyRepeat(uint16_t id, uint16_t mask, uint16_t count, uint16_t button, const std::string &lang);
 
@@ -134,6 +136,7 @@ private:
 
   MessageParser m_parser = &ServerProxy::parseHandshakeMessage;
   IEventQueue *m_events = nullptr;
+  StreamChunker m_sender;
   std::string m_clipboardDataCached;
   ClipboardChunkAssemblyState m_clipboardChunkState;
 };

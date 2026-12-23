@@ -54,7 +54,7 @@ bool Config::addComputer(const std::string &name)
   }
 
   // add cell
-  m_map.try_emplace(name, Cell());
+  const auto cell = m_map.try_emplace(name, Cell()).first;
 
   // add name
   m_nameToCanonicalName.try_emplace(name, name);
@@ -101,6 +101,7 @@ bool Config::addComputer(const std::string &name)
   }
   addOption(name, kOptionComputerSwitchCorners, cornerValue);
 
+  cell->second.m_autoModifiers = Settings::usesAutomaticModifiers(computer);
   const auto modifiers = Settings::computerModifiers(computer);
   for (size_t i = 0; i < std::size(kModifierOptions); ++i)
     addOption(name, kModifierOptions[i], kModifierTargets[modifiers.at(i)]);
@@ -355,6 +356,21 @@ Config::link_const_iterator Config::endNeighbor(const std::string &srcName) cons
 const NetworkAddress &Config::getDeskflowAddress() const
 {
   return m_deskflowAddress;
+}
+
+/// 返回 name 本次连接的选项副本。macPreset 仅作用于自动键位，未登记时返回空。分配失败可抛出 std::bad_alloc。
+Config::ScreenOptions Config::clientOptions(const std::string &name, bool macPreset) const
+{
+  const auto cell = m_map.find(name);
+  if (cell == m_map.end())
+    return {};
+  auto options = cell->second.m_options;
+  if (macPreset && cell->second.m_autoModifiers) {
+    const auto preset = Settings::macModifiers();
+    for (size_t i = 0; i < std::size(kModifierOptions); ++i)
+      options[kModifierOptions[i]] = kModifierTargets[preset.at(i)];
+  }
+  return options;
 }
 
 const Config::ScreenOptions *Config::getOptions(const std::string &name) const
@@ -649,8 +665,10 @@ void Config::readSectionScreens(ConfigReadContext &s)
 
     // 同一设备的同一修饰键只采纳首条有效映射，覆盖预载的图形界面设置。
     const auto option = kModifierOptions[source];
-    if (applied.emplace(client->first, option).second)
+    if (applied.emplace(client->first, option).second) {
+      client->second.m_autoModifiers = false;
       client->second.m_options.insert_or_assign(option, target);
+    }
   }
   throw ServerConfigReadException(s, "screens 段缺少结束标记 end");
 }
@@ -1214,7 +1232,7 @@ bool Config::Cell::getLink(Direction side, float position, const CellEdge *&src,
 bool Config::Cell::operator==(const Cell &x) const
 {
   // compare options
-  if (m_options != x.m_options) {
+  if (m_options != x.m_options || m_autoModifiers != x.m_autoModifiers) {
     return false;
   }
 

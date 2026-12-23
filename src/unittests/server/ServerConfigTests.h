@@ -20,5 +20,6 @@ private Q_SLOTS:
   void equalityCheck_diff_neighbours3();
   void legacyScreenModifiers_data();
   void legacyScreenModifiers();
+  void detectedMacPreservesExistingMappings();
   void unterminatedScreensPreserveLoadedConfig();
 };

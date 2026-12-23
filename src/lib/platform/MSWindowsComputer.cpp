@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 管理 Windows 输入、系统事件以及跨设备剪贴板读写。
  * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -110,6 +110,7 @@ MSWindowsComputer::MSWindowsComputer(bool isPrimary, bool useHooks, IEventQueue 
     updateComputerShape();
     m_class = createWindowClass();
     m_window = createWindow(m_class, kAppNameW);
+    m_clipboardWriter = std::make_unique<MSWindowsClipboard>(m_window);
     setupMouseKeys();
     LOG_DEBUG("computer shape: %d,%d %dx%d %s", m_x, m_y, m_w, m_h, m_multimon ? "(multi-monitor)" : "");
     LOG_DEBUG("window is 0x%08x", m_window);
@@ -145,6 +146,7 @@ MSWindowsComputer::~MSWindowsComputer()
   if (m_isEnabled) {
     disable();
   }
+  m_clipboardWriter.reset();
   m_events->adoptBuffer(nullptr);
   m_events->removeHandler(EventTypes::System, m_events->getSystemTarget());
   delete m_keyState;
@@ -204,6 +206,7 @@ void MSWindowsComputer::disable()
 {
   LOG_DEBUG("disabling %s computer", m_isPrimary ? "primary" : "secondary");
   m_isEnabled = false;
+  m_clipboardWriter->cancelWrite();
 
   // stop tracking the active desk
   m_desks->disable();
@@ -320,26 +323,24 @@ void MSWindowsComputer::leave()
 
 bool MSWindowsComputer::setClipboard(ClipboardID, const IClipboard *src)
 {
+  if (src)
+    return m_clipboardWriter->submit(*src, *m_events);
+
   // 远端先通知所有权，再传正文。记录本地版本，正文缺失或超限时保留原内容。
-  if (m_isPrimary && !src) {
+  m_clipboardWriter->cancelWrite();
+  if (m_isPrimary) {
     m_clipboardSequenceNumber = GetClipboardSequenceNumber();
     m_ownClipboard = true;
     return true;
   }
 
+  // 保留 Windows 客户端原有的所有权请求处理。
   MSWindowsClipboard dst(m_window);
-  if (src != nullptr) {
-    // save clipboard data
-    return Clipboard::copy(&dst, src);
-  } else {
-    // assert clipboard ownership
-    if (!dst.open(0)) {
-      return false;
-    }
-    dst.empty();
-    dst.close();
-    return true;
-  }
+  if (!dst.open(0))
+    return false;
+  const bool success = dst.empty();
+  dst.close();
+  return success;
 }
 
 void MSWindowsComputer::checkClipboards()
@@ -361,6 +362,7 @@ void MSWindowsComputer::checkClipboards()
   // won't be reflected on other computers until we leave but at
   // least the clipboard itself will work.
   if (m_ownClipboard && !MSWindowsClipboard::isOwnedByDeskflow()) {
+    m_clipboardWriter->cancelWrite();
     LOG_DEBUG("clipboard changed: lost ownership and no notification received");
     m_ownClipboard = false;
     sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
@@ -1371,6 +1373,7 @@ void MSWindowsComputer::onClipboardChange()
   // now notify client that somebody changed the clipboard (unless
   // we're the owner).
   if (!MSWindowsClipboard::isOwnedByDeskflow()) {
+    m_clipboardWriter->cancelWrite();
     if (m_ownClipboard) {
       LOG_DEBUG("clipboard changed: lost ownership");
       m_ownClipboard = false;

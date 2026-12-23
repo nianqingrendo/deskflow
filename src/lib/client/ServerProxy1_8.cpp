@@ -19,6 +19,9 @@
 ServerProxy1_8::ServerProxy1_8(Client *client, deskflow::IStream *stream, IEventQueue *events)
     : ServerProxy1_7(client, stream, events)
 {
+#ifdef Q_OS_MACOS
+  m_infoPlatform = kInfoMacClient;
+#endif
 }
 
 ServerProxy::ConnectionResult ServerProxy1_8::parseHandshakeMessage(const uint8_t *code)

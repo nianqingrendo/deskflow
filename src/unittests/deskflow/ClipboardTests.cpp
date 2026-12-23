@@ -12,6 +12,7 @@
 
 #include "ClipboardTests.h"
 #include "deskflow/Clipboard.h"
+#include "deskflow/ClipboardTypes.h"
 
 namespace {
 
@@ -266,12 +267,119 @@ void ClipboardTests::marshalledSizeMatchesFormats()
   clipboard.add(Bitmap, std::string(kTestString1.size(), '\0'));
   clipboard.close();
   const std::string encoded = clipboard.marshall();
+  QCOMPARE(encoded, IClipboard::marshall(&clipboard));
   QCOMPARE(clipboard.marshalledSize(), encoded.size());
 
   Clipboard decoded;
   decoded.unmarshall(encoded, 0);
   QCOMPARE(decoded.marshalledSize(), encoded.size());
   QCOMPARE(decoded.marshall(), encoded);
+}
+
+void ClipboardTests::selectionRequiresSeparateChannelUnlessNegotiated()
+{
+  QVERIFY(shouldSyncClipboard(kClipboardClipboard, false));
+  QVERIFY(shouldSyncClipboard(kClipboardSelection, false));
+  QVERIFY(shouldSyncClipboard(kClipboardClipboard, true));
+  QVERIFY(!shouldSyncClipboard(kClipboardSelection, true));
+  QVERIFY(!shouldSyncClipboard(kClipboardEnd, false));
+}
+
+void ClipboardTests::reusesOnlyUnchangedNegotiatedClipboard()
+{
+  constexpr int64_t count = 42;
+  constexpr std::size_t limit = 1024;
+  QVERIFY(canReuseMacClipboard(true, count, count));
+  QVERIFY(!canReuseMacClipboard(false, count, count));
+  QVERIFY(!canReuseMacClipboard(true, count, count + 1));
+  QVERIFY(!canReuseMacClipboard(true, 0, 0));
+  QVERIFY(!canReuseMacClipboard(true, -1, -1));
+  QVERIFY(!invalidateClipboardLimit(true, limit, limit));
+  QVERIFY(invalidateClipboardLimit(true, limit, limit + 1));
+  QVERIFY(invalidateClipboardLimit(true, limit, limit - 1));
+  QVERIFY(invalidateClipboardLimit(false, limit, limit));
+  QVERIFY(invalidateClipboardLimit(true, 0, 0));
+}
+
+void ClipboardTests::filtersEmptyFormatsAndKeepsTextWithinLimit()
+{
+  using enum IClipboard::Format;
+  const auto limit = kSingleFormatHeaderBytes + kTestString1.size();
+  Clipboard clipboard;
+  QVERIFY(!clipboard.prepareForTransfer(limit));
+  QVERIFY(clipboard.open(0));
+  clipboard.add(Text, {});
+  clipboard.close();
+  QVERIFY(!clipboard.prepareForTransfer(limit));
+
+  QVERIFY(clipboard.open(0));
+  clipboard.add(Text, kTestString1);
+  clipboard.add(HTML, {});
+  clipboard.add(Bitmap, std::string(limit, 'x'));
+  clipboard.close();
+  QVERIFY(clipboard.prepareForTransfer(limit));
+  QCOMPARE(clipboard.marshall().size(), limit);
+  QVERIFY(clipboard.open(0));
+  QCOMPARE(clipboard.get(Text), kTestString1);
+  QVERIFY(!clipboard.has(HTML));
+  QVERIFY(!clipboard.has(Bitmap));
+  clipboard.close();
+  QVERIFY(!clipboard.prepareForTransfer(limit - 1));
+  QVERIFY(!clipboard.prepareForTransfer(0));
+}
+
+void ClipboardTests::rejectsInvalidSnapshotsWithoutChangingClipboard()
+{
+  using enum IClipboard::Format;
+  constexpr IClipboard::Time originalTime = 42;
+  Clipboard target;
+  QVERIFY(target.open(originalTime));
+  QVERIFY(target.empty());
+  target.add(Text, kTestString1);
+  target.close();
+  const auto original = target.marshall();
+
+  Clipboard source;
+  const auto noFormats = source.marshall();
+  QVERIFY(source.open(0));
+  source.add(Text, {});
+  source.close();
+  const auto emptyText = source.marshall();
+  QVERIFY(source.open(0));
+  source.add(Text, kTestString2);
+  source.add(HTML, kTestString2);
+  source.close();
+  const auto valid = source.marshall();
+  auto duplicate = valid;
+  constexpr auto formatLastByte = 2 * sizeof(uint32_t) - 1;
+  duplicate[formatLastByte] = static_cast<char>(HTML);
+  for (const auto &invalid : {std::string{}, noFormats, emptyText, valid.substr(0, sizeof(uint32_t) - 1),
+                              valid.substr(0, valid.size() - 1), duplicate, valid + "x"}) {
+    QVERIFY(!target.unmarshall(invalid, 0));
+    QCOMPARE(target.marshall(), original);
+    QCOMPARE(target.getTime(), originalTime);
+  }
+}
+
+void ClipboardTests::ignoresUnknownFormatsAlongsideValidText()
+{
+  using enum IClipboard::Format;
+  Clipboard source;
+  QVERIFY(source.open(0));
+  source.add(Text, kTestString1);
+  source.add(HTML, kTestString2);
+  source.close();
+  auto data = source.marshall();
+  constexpr auto formatLastByte = 2 * sizeof(uint32_t) - 1;
+  data[kSingleFormatHeaderBytes + kTestString1.size() + sizeof(uint32_t) - 1] = static_cast<char>(TotalFormats);
+  Clipboard target;
+  QVERIFY(target.unmarshall(data, 0));
+  QVERIFY(target.open(0));
+  QCOMPARE(target.get(Text), kTestString1);
+  QVERIFY(!target.has(HTML));
+  target.close();
+  data[formatLastByte] = static_cast<char>(TotalFormats);
+  QVERIFY(!target.unmarshall(data, 0));
 }
 
 void ClipboardTests::marshalledSizePreservesClipboardState()

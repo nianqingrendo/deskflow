@@ -25,12 +25,11 @@ public:
   //! @name manipulators
   //@{
 
-  //! Unmarshall clipboard data
-  /*!
-  Extract marshalled clipboard data and store it in this clipboard.
-  Sets the clipboard time to \c time.
-  */
-  void unmarshall(const std::string &data, Time time);
+  /// 完整解析 data 后写入并记录 time。异常或空正文返回 false，分配失败可抛出 std::bad_alloc。
+  bool unmarshall(const std::string &data, Time time);
+
+  /// 仅筛选内存副本。含格式头的上限为 maximumBytes，保留有效内容时返回 true。加锁失败可抛出 std::system_error。
+  [[nodiscard]] bool prepareForTransfer(std::size_t maximumBytes);
 
   //@}
   //! @name accessors
@@ -58,6 +57,8 @@ public:
   std::string get(Format) const override;
 
 private:
+  /// 在已持锁状态下计算完整编码长度。无参数，不抛异常。
+  [[nodiscard]] std::size_t encodedSize() const noexcept;
   mutable bool m_open = false;
   mutable std::mutex m_mutex;
   mutable Time m_time;

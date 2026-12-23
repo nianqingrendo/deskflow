@@ -136,6 +136,7 @@ public:
     inline static const auto ModifierMeta = QStringLiteral("computer_%1/modifierMeta");
     inline static const auto ModifierShift = QStringLiteral("computer_%1/modifierShift");
     inline static const auto ModifierSuper = QStringLiteral("computer_%1/modifierSuper");
+    inline static const auto AutomaticModifiers = QStringLiteral("computer_%1/automaticModifiers");
     // 与 KeyboardModifier 的六个源键一一对应，None 只作为目标。
     inline static const QStringList ModifierKeys{
         ModifierShift, ModifierCtrl, ModifierAlt, ModifierMeta, ModifierSuper, ModifierAltGr
@@ -222,6 +223,7 @@ public:
 
   /// 按名称识别 Windows 主机的远端 Mac，返回是否匹配，不抛出业务异常。
   static bool isMacClient(const QString &name);
+  static bool usesAutomaticModifiers(const QString &name);
   /// 无参数，按修饰键枚举顺序返回内置 Mac 预设，内存不足可能抛出 std::bad_alloc。
   static QList<int> macModifiers();
   /// 按设备名返回六个修饰键的实际映射，已保存的单项优先，内存不足可能抛出 std::bad_alloc。

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "deskflow/ClipboardChunk.h"
+#include "deskflow/StreamChunker.h"
 #include "server/ClientProxy1_5.h"
 
 #include <string>
@@ -19,15 +20,16 @@ class ClientProxy1_6 : public ClientProxy1_5
 {
 public:
   ClientProxy1_6(const std::string &name, deskflow::IStream *adoptedStream, Server *server, IEventQueue *events);
-  ~ClientProxy1_6() override;
+  ~ClientProxy1_6() override = default;
 
   void setClipboard(ClipboardID id, const IClipboard *clipboard) override;
-  /// 按 id 发送已编码的 data，不持有原剪贴板或数据引用。无返回值，分配失败可抛出 std::bad_alloc。
-  void setClipboardSnapshot(ClipboardID id, const IClipboard *, const std::string &data) override;
+  /// 按 id 排队只读快照 data，不持有系统剪贴板。无返回值，分配失败可抛出 std::bad_alloc。
+  void setClipboardSnapshot(ClipboardID id, const IClipboard *, const std::shared_ptr<const std::string> &data) override;
   bool recvClipboard() override;
 
 private:
   IEventQueue *m_events;
+  StreamChunker m_sender;
   std::string m_clipboardDataCached;
   ClipboardChunkAssemblyState m_clipboardChunkState;
 };

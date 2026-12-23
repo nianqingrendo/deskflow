@@ -75,7 +75,7 @@ private:
   void handleWriteError();
   void handleFlatline();
 
-  bool recvInfo();
+  bool recvInfo(bool handshake = false);
   bool recvGrabClipboard();
 
 protected:
@@ -91,6 +91,7 @@ protected:
   };
 
   ClientClipboard m_clipboard[kClipboardEnd];
+  int16_t m_infoPlatform = 0;
 
 private:
   using MessageParser = bool (ClientProxy1_0::*)(const uint8_t *);

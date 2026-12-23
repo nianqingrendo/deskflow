@@ -14,6 +14,7 @@ private Q_SLOTS:
   void initTestCase();
   void basicFunctionality();
   void macClientCreationAndReload();
+  void automaticModifiersSurviveUntilExplicitSelection();
   void manualChoicesSurviveNameChanges();
   void presetCanBeCancelledAndEdited();
   void serverCannotApplyPreset();

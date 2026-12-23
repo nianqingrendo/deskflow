@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "deskflow/IClient.h"
 
 namespace deskflow {
@@ -51,6 +53,12 @@ public:
     return false;
   }
 
+  /// 仅协议 1.8 的明确提示返回真。无参数，不抛异常。
+  virtual bool isMacClient() const noexcept
+  {
+    return false;
+  }
+
   //@}
 
   // IComputer
@@ -64,7 +72,7 @@ public:
   bool leave() override = 0;
   void setClipboard(ClipboardID, const IClipboard *) override = 0;
   /// 为 id 设置 clipboard。默认代理只需原始内容，远程代理可复用编码。无返回值，沿用 setClipboard 的异常。
-  virtual void setClipboardSnapshot(ClipboardID id, const IClipboard *clipboard, const std::string &)
+  virtual void setClipboardSnapshot(ClipboardID id, const IClipboard *clipboard, const std::shared_ptr<const std::string> &)
   {
     setClipboard(id, clipboard);
   }

@@ -102,6 +102,12 @@ public:
   */
   virtual uint32_t getSize() const = 0;
 
+  /// 返回是否仍有待发送字节。无参数，同步流默认无积压，异步流清空后发出 StreamOutputFlushed。
+  virtual bool hasPendingOutput() const
+  {
+    return false;
+  }
+
   //@}
 };
 

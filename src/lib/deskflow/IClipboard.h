@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 系统剪贴板和内存快照的通用访问及编解码接口。
  * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 //! Clipboard interface
 /*!
@@ -126,12 +127,8 @@ public:
   */
   static std::string marshall(const IClipboard *clipboard);
 
-  //! Unmarshall clipboard data
-  /*!
-  Extract marshalled clipboard data and store it in \p clipboard.
-  Sets the clipboard time to \c time.
-  */
-  static void unmarshall(IClipboard *clipboard, const std::string_view &data, Time time);
+  /// 校验 data 后将可用格式及 time 写入 clipboard。无可用正文返回 false，分配失败可抛出 std::bad_alloc。
+  static bool unmarshall(IClipboard *clipboard, std::string_view data, Time time);
 
   //! Copy clipboard
   /*!
@@ -154,7 +151,10 @@ public:
 
   //@}
 
+protected:
+  /// 将整数按网络字节序追加到缓冲区，无返回值，分配失败抛出 std::bad_alloc。
+  static void writeUInt32(std::string *, uint32_t);
+
 private:
   static uint32_t readUInt32(const char *);
-  static void writeUInt32(std::string *, uint32_t);
 };

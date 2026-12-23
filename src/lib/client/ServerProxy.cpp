@@ -29,7 +29,8 @@
 ServerProxy::ServerProxy(Client *client, deskflow::IStream *stream, IEventQueue *events)
     : m_client(client),
       m_stream(stream),
-      m_events(events)
+      m_events(events),
+      m_sender(stream, events)
 {
   assert(m_client != nullptr);
   assert(m_stream != nullptr);
@@ -42,9 +43,6 @@ ServerProxy::ServerProxy(Client *client, deskflow::IStream *stream, IEventQueue 
   m_events->addHandler(EventTypes::StreamInputReady, m_stream->getEventTarget(), [this](const auto &) {
     handleData();
   });
-  m_events->addHandler(EventTypes::ClipboardSending, this, [this](const auto &e) {
-    ClipboardChunk::send(m_stream, e.getDataObject());
-  });
 
   // send heartbeat
   setKeepAliveRate(kKeepAliveRate);
@@ -54,7 +52,6 @@ ServerProxy::~ServerProxy()
 {
   setKeepAliveRate(-1.0);
   m_events->removeHandler(EventTypes::StreamInputReady, m_stream->getEventTarget());
-  m_events->removeHandler(EventTypes::ClipboardSending, this);
 }
 
 void ServerProxy::resetKeepAliveAlarm()
@@ -362,11 +359,11 @@ bool ServerProxy::onGrabClipboard(ClipboardID id)
   return true;
 }
 
-void ServerProxy::onClipboardChanged(ClipboardID id, const std::string &data)
+void ServerProxy::onClipboardChanged(ClipboardID id, const std::shared_ptr<const std::string> &data)
 {
   LOG_DEBUG("发送剪贴板 %d，序号 %u", id, m_seqNum);
 
-  StreamChunker::sendClipboard(data, data.size(), id, m_seqNum, m_events, this);
+  m_sender.sendClipboard(data, id, m_seqNum);
 }
 
 void ServerProxy::flushCompressedMouse()
@@ -386,7 +383,9 @@ void ServerProxy::flushCompressedMouse()
 void ServerProxy::sendInfo(const ClientInfo &info)
 {
   LOG_VERBOSE("sending info shape=%d,%d %dx%d", info.m_x, info.m_y, info.m_w, info.m_h);
-  ProtocolUtil::writef(m_stream, kMsgDInfo, info.m_x, info.m_y, info.m_w, info.m_h, 0, info.m_mx, info.m_my);
+  ProtocolUtil::writef(
+      m_stream, kMsgDInfo, info.m_x, info.m_y, info.m_w, info.m_h, m_infoPlatform, info.m_mx, info.m_my
+  );
 }
 
 KeyID ServerProxy::translateKey(KeyID id) const
@@ -543,13 +542,14 @@ void ServerProxy::setClipboard()
   } else if (r == TransferState::Finished) {
     LOG_DEBUG("received clipboard %d size=%zu", id, m_clipboardDataCached.size());
 
-    // forward
     Clipboard clipboard;
-    clipboard.unmarshall(m_clipboardDataCached, 0);
+    const bool valid = clipboard.unmarshall(m_clipboardDataCached, 0);
+    std::string{}.swap(m_clipboardDataCached);
+    if (!valid) {
+      LOG_WARN("忽略服务器发送的空白或无效剪贴板 %d", id);
+      return;
+    }
     m_client->setClipboard(id, &clipboard);
-    m_clipboardDataCached.clear();
-    m_clipboardDataCached.shrink_to_fit();
-
     LOG_INFO("clipboard was updated");
   } else if (r == TransferState::Error) {
     requestDisconnect("invalid clipboard data from server");

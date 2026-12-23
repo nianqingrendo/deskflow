@@ -76,6 +76,12 @@ uint32_t StreamFilter::getSize() const
   return getStream()->getSize();
 }
 
+/// 无参数，返回底层连接的积压状态，沿用底层流的异常。
+bool StreamFilter::hasPendingOutput() const
+{
+  return getStream()->hasPendingOutput();
+}
+
 deskflow::IStream *StreamFilter::getStream() const
 {
   return m_stream;

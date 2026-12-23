@@ -47,6 +47,9 @@ static const int16_t kProtocolMajorVersion = 1;
  */
 static const int16_t kProtocolMinorVersion = 8;
 
+// 自维护版仅在 1.8 的 DINF 废弃字段提示 macOS。旧版忽略此值，不能用它判断身份或权限。
+inline constexpr int16_t kInfoMacClient = 0x4d43;
+
 /**
  * @brief Default TCP port for Deskflow connections
  *

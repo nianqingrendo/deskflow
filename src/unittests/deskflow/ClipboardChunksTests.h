@@ -14,13 +14,13 @@ class ClipboardChunksTests : public QObject
 private Q_SLOTS:
   // Test are run in order top to bottom
   void initTestCase();
-  void startFormatData();
-  void formatDataChunk();
   void sendOwnedChunks_data();
   void sendOwnedChunks();
-  void sendRejectsLengthBeyondView();
+  void backlogBeforeInput();
+  void finishStartedTransferBeforeLatest();
+  void cancelOnDisconnect();
+  void rejectInvalidSnapshot();
   void writeProtocolFormats();
-  void endFormatData();
   void assembleAllowsDataAtExpectedSizeAndLimit();
   void assembleRejectsDataBeyondExpectedSize();
   void assembleRefusesExpectedSizeBeyondLimit();

@@ -9,8 +9,10 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #define WIN32_LEAN_AND_MEAN
@@ -20,6 +22,8 @@
 
 class IMSWindowsClipboardConverter;
 class IMSWindowsClipboardFacade;
+class IEventQueue;
+class EventQueueTimer;
 
 //! Microsoft windows clipboard implementation
 class MSWindowsClipboard : public IClipboard
@@ -27,8 +31,14 @@ class MSWindowsClipboard : public IClipboard
 public:
   /// 为窗口 window 创建剪贴板，仅读取源可传入位图字节上限。无返回值，内存不足可抛出 std::bad_alloc。
   explicit MSWindowsClipboard(HWND window, std::optional<uint64_t> bitmapReadLimit = std::nullopt);
+  /// 为 window 注入借用的系统接口 facade。无返回值，创建转换器时可能抛出 std::bad_alloc。
   MSWindowsClipboard(HWND window, IMSWindowsClipboardFacade &facade);
   ~MSWindowsClipboard() override;
+
+  /// 在事件线程提交 source 快照。占用时由 events 重试，写入或安排成功返回 true，分配失败可抛出 std::bad_alloc。
+  bool submit(const IClipboard &source, IEventQueue &events);
+  /// 撤销旧任务并释放未交付的句柄。无参数和返回值，事件队列加锁失败可抛出 std::system_error。
+  void cancelWrite();
 
   //! Empty clipboard without ownership
   /*!
@@ -63,6 +73,10 @@ public:
   void setFacade(IMSWindowsClipboardFacade &facade);
 
 private:
+  /// 尝试提交已转换的内容。无参数，完成或已安排重试返回 true，分配失败可抛出 std::bad_alloc。
+  bool tryWrite();
+  /// 移除已触发或取消的单次定时器。无参数和返回值，加锁失败可抛出 std::system_error。
+  void stopRetry();
   void clearConverters();
 
   UINT convertFormatToWin32(Format) const;
@@ -76,12 +90,22 @@ private:
 
   HWND m_window;
   const std::optional<uint64_t> m_bitmapReadLimit;
+  mutable bool m_skipBitmap = false;
   mutable std::mutex m_mutex;
   mutable Time m_time;
   ConverterList m_converters;
   static UINT s_ownershipFormat;
   IMSWindowsClipboardFacade *m_facade;
   bool m_deleteFacade;
+
+  // 仅持有最新一次投递的转换结果，重试期间不引用源剪贴板。
+  using Buffer = std::unique_ptr<void, decltype(&GlobalFree)>;
+  std::vector<std::pair<UINT, Buffer>> m_pending;
+  IEventQueue *m_events = nullptr;
+  EventQueueTimer *m_retryTimer = nullptr;
+  uint64_t m_generation = 0;
+  DWORD m_expectedSequence = 0;
+  std::size_t m_retry = 0;
 };
 
 //! Clipboard format converter interface

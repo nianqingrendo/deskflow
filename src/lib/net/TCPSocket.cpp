@@ -245,6 +245,13 @@ uint32_t TCPSocket::getSize() const
   return m_inputBuffer.getSize();
 }
 
+/// 无参数，返回普通或加密连接是否仍有排队字节。仅获取互斥锁，不等待网络写入。
+bool TCPSocket::hasPendingOutput() const
+{
+  Lock lock(&m_mutex);
+  return m_outputBuffer.getSize() != 0;
+}
+
 void TCPSocket::connect(const NetworkAddress &addr)
 {
   {

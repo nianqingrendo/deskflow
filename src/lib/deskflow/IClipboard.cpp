@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 各平台通用的剪贴板快照编解码与复制。
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -7,68 +7,54 @@
 
 #include "deskflow/IClipboard.h"
 
-#include "base/Log.h"
-
-#include <assert.h>
+#include <array>
+#include <cassert>
 #include <vector>
 
-//
-// IClipboard
-//
-
-void IClipboard::unmarshall(IClipboard *clipboard, const std::string_view &data, Time time)
+bool IClipboard::unmarshall(IClipboard *clipboard, std::string_view data, Time time)
 {
   assert(clipboard != nullptr);
+  constexpr auto word = sizeof(uint32_t);
+  constexpr auto header = 2 * word;
+  if (data.size() < word)
+    return false;
 
-  const char *index = data.data();
-  const char *const end = index + data.size();
+  const auto count = readUInt32(data.data());
+  data.remove_prefix(word);
+  if (count > data.size() / header)
+    return false;
 
-  if (clipboard->open(time)) {
-    // clear existing data
-    clipboard->empty();
-
-    if (end - index < 4) {
-      LOG_ERR("clipboard unmarshall: truncated header");
-      clipboard->close();
-      return;
+  // 先用视图校验全部正文。未知格式可跳过，截断或重复的已知格式不能覆盖原剪贴板。
+  std::array<std::string_view, static_cast<std::size_t>(Format::TotalFormats)> formats{};
+  bool usable = false;
+  for (uint32_t i = 0; i < count; ++i) {
+    if (data.size() < header)
+      return false;
+    const auto format = readUInt32(data.data());
+    const auto size = readUInt32(data.data() + word);
+    data.remove_prefix(header);
+    if (size > data.size())
+      return false;
+    if (format < formats.size()) {
+      if (formats[format].data() != nullptr)
+        return false;
+      formats[format] = data.substr(0, size);
+      usable |= size != 0;
     }
-    // read the number of formats
-    const uint32_t numFormats = readUInt32(index);
-    index += 4;
-
-    // read each format
-    for (uint32_t i = 0; i < numFormats; ++i) {
-      // need 8 bytes for format id + payload size
-      if (end - index < 8) {
-        LOG_ERR("clipboard unmarshall: truncated format header at %u/%u", i, numFormats);
-        break;
-      }
-      // get the format id
-      auto format = static_cast<IClipboard::Format>(readUInt32(index));
-      index += 4;
-
-      // get the size of the format data
-      uint32_t size = readUInt32(index);
-      index += 4;
-
-      // peer-supplied size must not exceed remaining buffer
-      if (size > static_cast<uint32_t>(end - index)) {
-        LOG_ERR("clipboard unmarshall: payload size %u exceeds remaining %zd", size, end - index);
-        break;
-      }
-
-      // save the data if it's a known format.  if either the client
-      // or server supports more clipboard formats than the other
-      // then one of them will get a format >= TotalFormats here.
-      if (format < IClipboard::Format::TotalFormats) {
-        clipboard->add(format, std::string(index, size));
-      }
-      index += size;
-    }
-
-    // done
-    clipboard->close();
+    data.remove_prefix(size);
   }
+
+  if (!usable || !data.empty() || !clipboard->open(time))
+    return false;
+  const bool writable = clipboard->empty();
+  if (writable) {
+    for (std::size_t i = 0; i < formats.size(); ++i) {
+      if (!formats[i].empty())
+        clipboard->add(static_cast<Format>(i), std::string(formats[i]));
+    }
+  }
+  clipboard->close();
+  return writable;
 }
 
 std::string IClipboard::marshall(const IClipboard *clipboard)

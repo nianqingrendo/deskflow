@@ -70,6 +70,29 @@ void ComputerTests::macClientCreationAndReload()
   QCOMPARE(manual.modifier(kCtrl), kDisabled);
 }
 
+/// 新设备未手选时保留自动标志，手选回原位也能阻止覆盖。无参数、返回值或显式异常。
+void ComputerTests::automaticModifiersSurviveUntilExplicitSelection()
+{
+#ifdef Q_OS_WIN
+  const QString name = QStringLiteral("Office-01");
+  Computer computer(name);
+  computer.saveSettings(Settings::proxy());
+  computer.loadSettings(Settings::proxy());
+  computer.saveSettings(Settings::proxy());
+  QVERIFY(Settings::value(Settings::Computer::AutomaticModifiers.arg(name)).toBool());
+  ComputerSettingsDialog dialog(nullptr, &computer);
+  auto *ctrl = dialog.findChild<QComboBox *>("comboCtrl");
+  QVERIFY(ctrl);
+  ctrl->setCurrentIndex(kSuper);
+  ctrl->setCurrentIndex(kCtrl);
+  dialog.accept();
+  QCOMPARE(dialog.result(), int(QDialog::Accepted));
+  computer.saveSettings(Settings::proxy());
+  QVERIFY(!Settings::usesAutomaticModifiers(name));
+  QCOMPARE(Settings::value(Settings::Computer::ModifierCtrl.arg(name)).toString(), QStringLiteral("ctrl"));
+#endif
+}
+
 /// 核对无效名称不提交，用户手填项优先于名称预览。无参数、返回值或显式异常。
 void ComputerTests::manualChoicesSurviveNameChanges()
 {

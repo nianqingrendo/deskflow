@@ -6,6 +6,7 @@
 
 #include "server/ClientProxy1_6.h"
 
+#include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "deskflow/ClipboardChunk.h"
 #include "deskflow/ProtocolUtil.h"
@@ -19,33 +20,28 @@
 
 ClientProxy1_6::ClientProxy1_6(const std::string &name, deskflow::IStream *stream, Server *server, IEventQueue *events)
     : ClientProxy1_5(name, stream, server, events),
-      m_events(events)
+      m_events(events),
+      m_sender(stream, events)
 {
-  m_events->addHandler(EventTypes::ClipboardSending, this, [this](const auto &e) {
-    ClipboardChunk::send(getStream(), e.getDataObject());
-  });
-}
-
-ClientProxy1_6::~ClientProxy1_6()
-{
-  m_events->removeHandler(EventTypes::ClipboardSending, this);
 }
 
 void ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard *clipboard)
 {
   if (id < kClipboardEnd && m_clipboard[id].m_dirty && clipboard != nullptr) {
-    setClipboardSnapshot(id, clipboard, IClipboard::marshall(clipboard));
+    setClipboardSnapshot(id, clipboard, std::make_shared<const std::string>(IClipboard::marshall(clipboard)));
   }
 }
 
-void ClientProxy1_6::setClipboardSnapshot(ClipboardID id, const IClipboard *, const std::string &data)
+void ClientProxy1_6::setClipboardSnapshot(
+    ClipboardID id, const IClipboard *, const std::shared_ptr<const std::string> &data
+)
 {
   // 空字符串代表尚未取得快照，正常的空剪贴板仍有格式计数字段。
-  if (id >= kClipboardEnd || !m_clipboard[id].m_dirty || data.empty()) {
+  if (id >= kClipboardEnd || !m_clipboard[id].m_dirty || !data || data->empty()) {
     return;
   }
   LOG_DEBUG("向设备 %s 发送剪贴板 %d", getName().c_str(), id);
-  StreamChunker::sendClipboard(data, data.size(), id, 0, m_events, this);
+  m_sender.sendClipboard(data, id, 0);
   m_clipboard[id].m_dirty = false;
 }
 
@@ -67,11 +63,13 @@ bool ClientProxy1_6::recvClipboard()
         (CLOG_DEBUG "received client \"%s\" clipboard %d seqnum=%d, size=%zu", getName().c_str(), id, seq,
          m_clipboardDataCached.size())
     );
-    // save clipboard
-    m_clipboard[id].m_clipboard.unmarshall(m_clipboardDataCached, 0);
+    const bool valid = m_clipboard[id].m_clipboard.unmarshall(m_clipboardDataCached, 0);
+    std::string{}.swap(m_clipboardDataCached);
+    if (!valid) {
+      LOG_WARN("忽略客户端发送的空白或无效剪贴板 %d", id);
+      return true;
+    }
     m_clipboard[id].m_sequenceNumber = seq;
-    m_clipboardDataCached.clear();
-    m_clipboardDataCached.shrink_to_fit();
 
     // notify
     auto *info = new ClipboardInfo;

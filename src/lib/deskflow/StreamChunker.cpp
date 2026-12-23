@@ -1,45 +1,89 @@
 /*
- * 将剪贴板数据按顺序拆分为拥有独立内容的发送事件。
+ * 按连接调度剪贴板传输，保留原有 DCLP 帧格式，避免挤占键鼠事件队列。
  * SPDX-FileCopyrightText: (C) 2013 - 2016 Synergy App Ltd
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
 #include "deskflow/StreamChunker.h"
 
-#include "base/Event.h"
+#include <string_view>
+#include <utility>
+
 #include "base/IEventQueue.h"
-#include "base/Log.h"
-#include "deskflow/ClipboardChunk.h"
+#include "deskflow/ProtocolTypes.h"
+#include "deskflow/ProtocolUtil.h"
+#include "io/IStream.h"
 
-static constexpr size_t g_chunkSize = 512 * 1024; // 每块最多 512 KiB。
+namespace {
 
-/**
- * 向 events 中的 eventTarget 发送剪贴板 id、序号 sequence 及 data 的前 size 字节。
- * 无返回值。长度超出视图时记录错误且不入队，分配失败可抛出 std::bad_alloc。
- */
-void StreamChunker::sendClipboard(
-    const std::string_view &data, size_t size, ClipboardID id, uint32_t sequence, IEventQueue *events, void *eventTarget
-)
+// %S 与接收端 %s 的线上格式完全相同，直接编码快照切片，省去中转字符串和事件数据副本。
+constexpr char kClipboardBytes[] = "DCLP%1i%4i%1i%S";
+
+/// 把 id、sequence、mark 和有界 data 编码到 stream。无返回值，写入或分配异常向上传递。
+void writeFrame(deskflow::IStream *stream, ClipboardID id, uint32_t sequence, uint32_t mark, std::string_view data)
 {
-  if (size > data.size()) {
-    LOG_ERR("剪贴板发送长度超出数据范围，声明 %zu 字节，实际 %zu 字节", size, data.size());
+  ProtocolUtil::writef(
+      stream, kClipboardBytes, static_cast<uint32_t>(id), sequence, mark, static_cast<uint32_t>(data.size()),
+      reinterpret_cast<const uint8_t *>(data.data())
+  );
+}
+
+} // namespace
+
+StreamChunker::StreamChunker(deskflow::IStream *stream, IEventQueue *events) : m_stream(stream), m_events(events)
+{
+  m_events->addHandler(EventTypes::ClipboardSending, this, [this](const Event &) { sendNext(); });
+  m_events->addHandler(EventTypes::StreamOutputFlushed, m_stream->getEventTarget(), [this](const Event &) {
+    schedule();
+  });
+}
+
+StreamChunker::~StreamChunker()
+{
+  m_events->removeHandler(EventTypes::StreamOutputFlushed, m_stream->getEventTarget());
+  m_events->removeHandler(EventTypes::ClipboardSending, this);
+}
+
+void StreamChunker::sendClipboard(std::shared_ptr<const std::string> data, ClipboardID id, uint32_t sequence)
+{
+  if (id >= kClipboardEnd || !data)
     return;
+  m_pending[id] = {std::move(data), sequence};
+  schedule();
+}
+
+void StreamChunker::schedule()
+{
+  if (m_posted || (!m_active.data && !m_pending[kClipboardClipboard].data && !m_pending[kClipboardSelection].data))
+    return;
+  if (m_stream->hasPendingOutput())
+    return;
+
+  m_posted = true;
+  m_events->addEvent(Event(EventTypes::ClipboardSending, this));
+}
+
+void StreamChunker::sendNext()
+{
+  if (!std::exchange(m_posted, false) || m_stream->hasPendingOutput())
+    return;
+
+  if (!m_active.data) {
+    // 两个独立通道轮流选择，保持每个开始帧到结束帧连续。
+    if (!m_pending[m_id].data)
+      m_id = (m_id + 1) % kClipboardEnd;
+    m_active = std::move(m_pending[m_id]);
+    m_offset = 0;
+    writeFrame(m_stream, m_id, m_active.sequence, ChunkType::DataStart, std::to_string(m_active.data->size()));
   }
 
-  auto *sizeMessage = ClipboardChunk::start(id, sequence, QString::number(size).toStdString());
-  events->addEvent(Event(EventTypes::ClipboardSending, eventTarget, sizeMessage));
-
-  // 空内容也保留开始、空数据和结束三个事件。视图只在同步构造数据块时借用。
-  auto remaining = data.substr(0, size);
-  do {
-    const auto part = remaining.substr(0, g_chunkSize);
-    auto *dataChunk = ClipboardChunk::data(id, sequence, part);
-    events->addEvent(Event(EventTypes::ClipboardSending, eventTarget, dataChunk));
-    remaining.remove_prefix(part.size());
-  } while (!remaining.empty());
-
-  auto *end = ClipboardChunk::end(id, sequence);
-  events->addEvent(Event(EventTypes::ClipboardSending, eventTarget, end));
-
-  LOG_DEBUG("已将 %zu 字节剪贴板数据加入发送队列", size);
+  const auto bytes = std::string_view(*m_active.data).substr(m_offset, chunkSize);
+  writeFrame(m_stream, m_id, m_active.sequence, ChunkType::DataChunk, bytes);
+  m_offset += bytes.size();
+  if (m_offset == m_active.data->size()) {
+    writeFrame(m_stream, m_id, m_active.sequence, ChunkType::DataEnd, {});
+    m_active = {};
+    m_id = (m_id + 1) % kClipboardEnd;
+  }
+  schedule();
 }

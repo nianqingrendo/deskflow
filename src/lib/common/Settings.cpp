@@ -499,7 +499,7 @@ QVariant Settings::computerDefaults(const QString &key)
 bool Settings::isMacClient(const QString &name)
 {
 #ifdef Q_OS_WIN
-  // 协议未传递系统类型。只识别完整的设备名片段，排除 machine 等相似名称。
+  // 握手前的预览与旧客户端只识别完整设备名片段，排除 machine 等相似名称。
   static const QRegularExpression macName(
       QStringLiteral(R"((?:^|[-_.])(?:mac(?:mini|book(?:air|pro)?|pro|studio|os)?|imac)\d*(?:$|[-_.]))"),
       QRegularExpression::CaseInsensitiveOption
@@ -510,6 +510,21 @@ bool Settings::isMacClient(const QString &name)
   Q_UNUSED(name)
   return false;
 #endif
+}
+
+/// 新设备或有自动标记的设备可按握手选键。任一显式映射均优先。参数为设备名，返回自动状态，未显式抛异常。
+bool Settings::usesAutomaticModifiers(const QString &name)
+{
+  const auto *settings = instance()->m_settings;
+  if (name.isEmpty() || name.compare(value(Core::ComputerName).toString(), Qt::CaseInsensitive) == 0)
+    return false;
+  if (!settings->value(Computer::AutomaticModifiers.arg(name), !settings->contains(Computer::Name.arg(name))).toBool())
+    return false;
+  for (const auto &key : Computer::ModifierKeys) {
+    if (settings->contains(key.arg(name)))
+      return false;
+  }
+  return true;
 }
 
 QList<int> Settings::macModifiers()

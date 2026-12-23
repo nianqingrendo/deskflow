@@ -154,7 +154,7 @@ bool ClientProxy1_0::parseHandshakeMessage(const uint8_t *code)
   } else if (memcmp(code, kMsgDInfo, 4) == 0) {
     // future messages get parsed by parseMessage
     m_parser = &ClientProxy1_0::parseMessage;
-    if (recvInfo()) {
+    if (recvInfo(true)) {
       m_events->addEvent(Event(EventTypes::ClientProxyReady, getEventTarget()));
       addHeartbeatTimer();
       return true;
@@ -371,17 +371,18 @@ void ClientProxy1_0::setOptions(const OptionsList &options)
   }
 }
 
-bool ClientProxy1_0::recvInfo()
+/// 读取设备几何，仅在首次握手 handshake 时保留平台提示。格式无效返回假，流异常向上传递。
+bool ClientProxy1_0::recvInfo(bool handshake)
 {
   // parse the message
   int16_t x;
   int16_t y;
   int16_t w;
   int16_t h;
-  int16_t dummy1;
+  int16_t platform;
   int16_t mx;
   int16_t my;
-  if (!ProtocolUtil::readf(getStream(), kMsgDInfo + 4, &x, &y, &w, &h, &dummy1, &mx, &my)) {
+  if (!ProtocolUtil::readf(getStream(), kMsgDInfo + 4, &x, &y, &w, &h, &platform, &mx, &my)) {
     return false;
   }
   LOG_DEBUG("received client \"%s\" info shape=%d,%d %dx%d at %d,%d", getName().c_str(), x, y, w, h, mx, my);
@@ -396,6 +397,8 @@ bool ClientProxy1_0::recvInfo()
   }
 
   // save
+  if (handshake)
+    m_infoPlatform = platform;
   m_info.m_x = x;
   m_info.m_y = y;
   m_info.m_w = w;

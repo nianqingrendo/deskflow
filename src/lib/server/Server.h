@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Deskflow 服务器的设备管理、输入切换与剪贴板同步接口。
  * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -19,6 +19,7 @@
 
 #include <climits>
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -205,6 +206,7 @@ public:
 private:
   // get canonical name of client
   std::string getName(const BaseClientProxy *) const;
+  bool isSingleClipboardPeer(const BaseClientProxy *peer) const;
 
   // get the sides of the primary computer that have neighbors
   uint32_t getActivePrimarySides() const;
@@ -369,8 +371,8 @@ private:
     void invalidate();
 
     Clipboard m_clipboard;
-    // 有效快照至少包含格式计数字段，零字节表示没有可发送的内容。
-    std::string m_clipboardData;
+    // 缓存和发送队列共享只读快照，空指针表示没有可发送的内容。
+    std::shared_ptr<const std::string> m_clipboardData;
     std::string m_clipboardOwner;
     uint32_t m_clipboardSeqNum = 0;
 #ifdef _WIN32

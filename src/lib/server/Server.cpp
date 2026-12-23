@@ -484,17 +484,17 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
     if (m_enableClipboard && m_maximumClipboardSize != 0) {
       // 先让光标进入目标屏幕。Windows 和 macOS 各只有一个系统剪贴板。
       const auto primaryName = getName(m_primaryClient);
-      const bool singleClipboard = Settings::isMacClient(QString::fromStdString(getName(dst)));
+      const bool singleClipboard = isSingleClipboardPeer(dst);
       for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
         const ClipboardInfo &clipboard = m_clipboards[id];
         if (clipboard.m_clipboardOwner == primaryName) {
-          if (singleClipboard && id == kClipboardSelection)
+          if (!shouldSyncClipboard(id, singleClipboard))
             continue;
-          if (leavingPrimary || (dst != m_primaryClient && clipboard.m_clipboardData.empty()))
+          if (leavingPrimary || (dst != m_primaryClient && !clipboard.m_clipboardData))
             onClipboardChanged(m_primaryClient, id, clipboard.m_clipboardSeqNum);
         }
         // 只使用已成功读取的快照。切屏时上限可能被调低，因此再次检查已缓存的字节数。
-        if (clipboard.m_clipboardData.empty() || clipboard.m_clipboardData.size() > getMaximumClipboardSizeBytes()) {
+        if (!clipboard.m_clipboardData || clipboard.m_clipboardData->size() > getMaximumClipboardSizeBytes()) {
           continue;
         }
         m_active->setClipboardSnapshot(id, &clipboard.m_clipboard, clipboard.m_clipboardData);
@@ -1045,23 +1045,35 @@ void Server::stopRelativeMoves()
   }
 }
 
+/// 仅 Windows 主机和明确声明为 Mac 的 peer 可合并两份剪贴板。名称无法排除 X11。不抛异常。
+bool Server::isSingleClipboardPeer(const BaseClientProxy *peer) const
+{
+#ifdef _WIN32
+  return peer && peer != m_primaryClient && peer->isMacClient();
+#else
+  Q_UNUSED(peer)
+  return false;
+#endif
+}
+
 void Server::sendOptions(BaseClientProxy *client) const
 {
   OptionsList optionsList;
 
   // look up options for client
-  const Config::ScreenOptions *options = m_config->getOptions(getName(client));
-  if (options != nullptr) {
-    // convert options to a more convenient form for sending
-    optionsList.reserve(2 * options->size());
-    for (auto [optionId, optionValue] : *options) {
-      optionsList.push_back(optionId);
-      optionsList.push_back(static_cast<uint32_t>(optionValue));
-    }
+  const bool macPeer = isSingleClipboardPeer(client);
+  const auto local = m_config->clientOptions(getName(client), macPeer);
+  optionsList.reserve(2 * local.size());
+  for (auto [optionId, optionValue] : local) {
+    optionsList.push_back(optionId);
+    optionsList.push_back(static_cast<uint32_t>(optionValue));
   }
+  // 第三台设备可能依赖 X11 独立选区，仅两台设备时允许 Mac 反向去重。
+  if (macPeer && m_config->isPair())
+    optionsList.insert(optionsList.end(), {kOptionSingleClipboard, 1u});
 
   // look up global options
-  options = m_config->getOptions("");
+  const auto *options = m_config->getOptions("");
   if (options != nullptr) {
     // convert options to a more convenient form for sending
     optionsList.reserve(optionsList.size() + 2 * options->size());
@@ -1084,6 +1096,7 @@ void Server::processOptions()
   }
 
   bool newRelativeMoves = m_relativeMoves;
+  const auto previousLimit = m_maximumClipboardSize;
   for (auto [optionId, optionValue] : *options) {
     const OptionID id = optionId;
     const OptionValue value = optionValue;
@@ -1122,7 +1135,7 @@ void Server::processOptions()
       }
     }
   }
-  if (!m_enableClipboard || m_maximumClipboardSize == 0) {
+  if (invalidateClipboardLimit(m_enableClipboard, previousLimit, m_maximumClipboardSize)) {
     for (auto &clipboard : m_clipboards)
       clipboard.invalidate();
   }
@@ -1199,12 +1212,13 @@ void Server::handleClipboardGrabbed(const Event &event, BaseClientProxy *grabber
     BaseClientProxy *client = index->second;
     if (client == grabber) {
       client->setClipboardDirty(info->m_id, false);
-    } else {
+    } else if (grabber != m_primaryClient || shouldSyncClipboard(info->m_id, isSingleClipboardPeer(client))) {
       client->grabClipboard(info->m_id);
     }
   }
 
-  if (grabber == m_primaryClient && m_active != m_primaryClient) {
+  if (grabber == m_primaryClient && m_active != m_primaryClient &&
+      shouldSyncClipboard(info->m_id, isSingleClipboardPeer(m_active))) {
     LOG_DEBUG("clipboard grabbed while active computer was changed, resending clipboard data");
     onClipboardChanged(m_primaryClient, info->m_id, clipboard.m_clipboardSeqNum);
   }
@@ -1436,7 +1450,7 @@ void Server::handleLockCursorToComputerEvent(const Event &event)
 
 void Server::ClipboardInfo::invalidate()
 {
-  std::string{}.swap(m_clipboardData);
+  m_clipboardData.reset();
 #ifdef _WIN32
   m_windowsSequence = 0;
 #endif
@@ -1468,7 +1482,7 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
 
 #ifdef _WIN32
   const auto sequence = sender == m_primaryClient ? GetClipboardSequenceNumber() : 0;
-  if (sequence != 0 && sequence == clipboard.m_windowsSequence && !clipboard.m_clipboardData.empty())
+  if (sequence != 0 && sequence == clipboard.m_windowsSequence && clipboard.m_clipboardData)
     return;
 #endif
   if (!sender->getClipboard(id, &clipboard.m_clipboard)) {
@@ -1477,9 +1491,9 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
     return;
   }
 
-  if (clipboard.m_clipboard.marshalledSize() > getMaximumClipboardSizeBytes()) {
+  if (!clipboard.m_clipboard.prepareForTransfer(getMaximumClipboardSizeBytes())) {
     clipboard.invalidate();
-    LOG_WARN("剪贴板 %d 超过 %zu KiB 上限，跳过同步", id, m_maximumClipboardSize);
+    LOG_DEBUG("剪贴板 %d 在 %zu KiB 上限内没有可用内容，跳过同步", id, m_maximumClipboardSize);
     return;
   }
 
@@ -1489,14 +1503,14 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
 #endif
   // ignore if data hasn't changed
   std::string data = clipboard.m_clipboard.marshall();
-  if (data == clipboard.m_clipboardData) {
+  if (clipboard.m_clipboardData && data == *clipboard.m_clipboardData) {
     LOG_DEBUG("ignored computer \"%s\" update of clipboard %d (unchanged)", clipboard.m_clipboardOwner.c_str(), id);
     return;
   }
 
   // got new data
   LOG_INFO("computer \"%s\" updated clipboard %d", clipboard.m_clipboardOwner.c_str(), id);
-  clipboard.m_clipboardData = std::move(data);
+  clipboard.m_clipboardData = std::make_shared<const std::string>(std::move(data));
 
   // tell all clients except the sender that the clipboard is dirty
   for (ClientList::const_iterator index = m_clients.begin(); index != m_clients.end(); ++index) {

@@ -23,6 +23,9 @@ using enum ComputerConfig::SwitchCorner;
 using enum ComputerConfig::Fix;
 
 namespace {
+#ifdef Q_OS_WIN
+constexpr char kManualModifier[] = "manualModifier";
+#endif
 /// 从对话框 ui 按 KeyboardModifier 源键顺序取得下拉框，不抛异常。
 std::array<QComboBox *, static_cast<std::size_t>(KeyboardModifier::None)>
 modifierBoxes(const Ui::ComputerSettingsDialog &ui) noexcept
@@ -60,16 +63,26 @@ ComputerSettingsDialog::ComputerSettingsDialog(QWidget *parent, Computer *comput
     box->setCurrentIndex(m_computer->modifier(i++));
 
 #ifdef Q_OS_WIN
-  static constexpr char kManualModifier[] = "manualModifier";
   ui->btnApplyMac->setVisible(!m_computer->isServer());
   if (!m_computer->isServer()) {
     // 拖放新设备时名称为本地化的占位符。已存储的同名设备仍沿用手动配置。
     const bool placeholder = m_computer->name() == NewComputerWidget::tr("Unnamed") &&
                              !Settings::knownComputers().contains(m_computer->name());
+    if (m_computer->m_autoModifiers || m_computer->isNull()) {
+      ui->groupModifers->setTitle(tr("修饰键（自动识别 Mac）"));
+      ui->groupModifers->setToolTip(tr("连接自维护版 Mac 后自动应用 Mac 键位。手动选择后将保留整套选择。"));
+    }
+    for (auto *box : boxes) {
+      const auto markManual = [this, box] {
+        box->setProperty(kManualModifier, true);
+        ui->groupModifers->setTitle(tr("修饰键（手动）"));
+        ui->groupModifers->setToolTip({});
+      };
+      connect(box, &QComboBox::currentIndexChanged, this, markManual);
+      connect(box, &QComboBox::activated, this, markManual);
+      connect(ui->btnApplyMac, &QPushButton::clicked, this, markManual);
+    }
     if (m_computer->isNull() || placeholder) {
-      for (auto *box : boxes) {
-        connect(box, &QComboBox::currentIndexChanged, this, [box] { box->setProperty(kManualModifier, true); });
-      }
       // 仅预览尚未手动修改的行。信号阻断避免把自动预览标记成手动选择。
       connect(ui->lineNameEdit, &QLineEdit::textChanged, this, [boxes](const QString &name) {
         const auto values = Settings::computerModifiers(name);
@@ -83,10 +96,8 @@ ComputerSettingsDialog::ComputerSettingsDialog(QWidget *parent, Computer *comput
     }
     connect(ui->btnApplyMac, &QPushButton::clicked, this, [boxes] {
       const auto values = Settings::macModifiers();
-      for (qsizetype i = 0; auto *box : boxes) {
-        box->setProperty(kManualModifier, true);
+      for (qsizetype i = 0; auto *box : boxes)
         box->setCurrentIndex(values.at(i++));
-      }
     });
   }
 #else
@@ -146,8 +157,13 @@ void ComputerSettingsDialog::accept()
   // 验证全部通过后再写入，首次命名的默认值不能覆盖对话框中的实际选择。
   m_computer->setName(ui->lineNameEdit->text());
   m_computer->aliases() = aliases;
-  for (int i = 0; auto *box : modifierBoxes(*ui))
+  for (int i = 0; auto *box : modifierBoxes(*ui)) {
+#ifdef Q_OS_WIN
+    if (box->property(kManualModifier).toBool())
+      m_computer->m_autoModifiers = false;
+#endif
     m_computer->setModifier(static_cast<KeyboardModifier>(i++), box->currentIndex());
+  }
 
   m_computer->setSwitchCorner(TopLeft, ui->chkDeadTopLeft->isChecked());
   m_computer->setSwitchCorner(TopRight, ui->chkDeadTopRight->isChecked());

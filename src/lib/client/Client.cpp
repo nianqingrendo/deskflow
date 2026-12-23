@@ -29,6 +29,9 @@
 #include "net/ISocketFactory.h"
 #include "net/SecureSocket.h"
 #include "net/TCPSocket.h"
+#ifdef __APPLE__
+#include "platform/OSXPasteboardPeeker.h"
+#endif
 
 #include <QMetaEnum>
 
@@ -241,7 +244,7 @@ bool Client::leave()
   if (m_enableClipboard) {
     // send clipboards that we own and that have changed
     for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
-      if (m_ownClipboard[id]) {
+      if (m_ownClipboard[id] && shouldSyncClipboard(id, m_singleClipboard)) {
         sendClipboard(id);
       }
     }
@@ -316,6 +319,7 @@ void Client::screensaver(bool activate)
 
 void Client::resetOptions()
 {
+  m_singleClipboard = false;
   m_relativeMouseMoves = false;
   m_hasRelativeRestorePosition = false;
   m_computer->resetOptions();
@@ -328,29 +332,25 @@ void Client::setOptions(const OptionsList &options)
     return;
   }
 
-  for (auto index = options.begin(); index != options.end(); ++index) {
+  const auto previousLimit = m_maximumClipboardSize;
+  // 选项固定成对出现，未知选项的值不能被当成下一个选项标识。
+  for (auto index = options.begin(); index != options.end(); index += 2) {
     const OptionID id = *index;
+    const auto value = index[1];
     if (id == kOptionClipboardSharing) {
-      index++;
-      if (index != options.end()) {
-        if (!*index) {
-          LOG_INFO("clipboard sharing disabled by server");
-        }
-        m_enableClipboard = *index;
-      }
+      m_enableClipboard = value != 0;
+      if (!m_enableClipboard)
+        LOG_INFO("服务端禁用了剪贴板共享");
     } else if (id == kOptionClipboardSharingSize) {
-      index++;
-      if (index != options.end()) {
-        m_maximumClipboardSize = *index;
-      }
+      m_maximumClipboardSize = value;
+#ifdef __APPLE__
+    } else if (id == kOptionSingleClipboard) {
+      m_singleClipboard = value == 1;
+#endif
     } else if (id == kOptionRelativeMouseMoves) {
-      index++;
-      if (index != options.end()) {
-        m_relativeMouseMoves = (*index != 0);
-        if (m_relativeMouseMoves && m_ready && !m_hasRelativeRestorePosition) {
-          saveRelativeRestorePosition();
-        }
-      }
+      m_relativeMouseMoves = value != 0;
+      if (m_relativeMouseMoves && m_ready && !m_hasRelativeRestorePosition)
+        saveRelativeRestorePosition();
     }
   }
 
@@ -359,9 +359,12 @@ void Client::setOptions(const OptionsList &options)
     LOG_INFO("clipboard sharing is disabled because the server set the maximum clipboard size to 0");
   }
 
-  // 禁用共享或调低上限时立即释放不再适用的去重缓存，不影响系统剪贴板。
+  // 上限增减都会影响能传输的格式，重新筛选时保留本地所有权。
+  const bool invalid = invalidateClipboardLimit(m_enableClipboard, previousLimit, m_maximumClipboardSize);
   for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
-    if (!m_enableClipboard || m_dataClipboard[id].size() > getMaximumClipboardReceiveSizeBytes()) {
+    if (!shouldSyncClipboard(id, m_singleClipboard))
+      m_ownClipboard[id] = false;
+    if (invalid || !m_ownClipboard[id]) {
       resetClipboardCache(id);
     }
   }
@@ -383,9 +386,12 @@ std::string Client::getName() const
 
 void Client::resetClipboardCache(ClipboardID id) noexcept
 {
-  m_sentClipboard[id] = false;
+#ifdef __APPLE__
+  if (id == kClipboardClipboard)
+    m_macClipboardCount = 0;
+#endif
   m_timeClipboard[id] = 0;
-  std::string{}.swap(m_dataClipboard[id]);
+  m_dataClipboard[id].reset();
 }
 
 void Client::sendClipboard(ClipboardID id)
@@ -393,6 +399,14 @@ void Client::sendClipboard(ClipboardID id)
   // note -- m_mutex must be locked on entry
   assert(m_computer != nullptr);
   assert(m_server != nullptr);
+
+#ifdef __APPLE__
+  // 系统变化通知可能还在事件队列内，不能仅凭旧快照存在就跳过读取。
+  const bool single = m_singleClipboard && id == kClipboardClipboard;
+  const auto count = single ? getGeneralPasteboardChangeCount() : 0;
+  if (m_dataClipboard[id] && canReuseMacClipboard(single, m_macClipboardCount, count))
+    return;
+#endif
 
   // get clipboard data.  set the clipboard time to the last
   // clipboard time before getting the data from the computer
@@ -409,21 +423,23 @@ void Client::sendClipboard(ClipboardID id)
   }
 
   // check time
-  if (m_timeClipboard[id] == 0 || clipboard.getTime() != m_timeClipboard[id]) {
-    // 与接收端一致，只有完整传输长度超过上限时才拒绝，避免为超限内容分配序列化缓冲区。
-    if (clipboard.marshalledSize() > getMaximumClipboardReceiveSizeBytes()) {
+  if (m_singleClipboard || m_timeClipboard[id] == 0 || clipboard.getTime() != m_timeClipboard[id]) {
+    if (!clipboard.prepareForTransfer(getMaximumClipboardReceiveSizeBytes())) {
       resetClipboardCache(id);
-      LOG_WARN("剪贴板 %d 超过 %zu KiB 上限，跳过同步", id, m_maximumClipboardSize);
+      LOG_DEBUG("剪贴板 %d 在 %zu KiB 上限内没有可用内容，跳过同步", id, m_maximumClipboardSize);
       return;
     }
 
     std::string data = clipboard.marshall();
+#ifdef __APPLE__
+    if (single)
+      m_macClipboardCount = count > 0 && count == getGeneralPasteboardChangeCount() ? count : 0;
+#endif
     // save new time
     m_timeClipboard[id] = clipboard.getTime();
     // save and send data if different or not yet sent
-    if (!m_sentClipboard[id] || data != m_dataClipboard[id]) {
-      m_sentClipboard[id] = true;
-      m_dataClipboard[id] = std::move(data);
+    if (!m_dataClipboard[id] || data != *m_dataClipboard[id]) {
+      m_dataClipboard[id] = std::make_shared<const std::string>(std::move(data));
       m_server->onClipboardChanged(id, m_dataClipboard[id]);
     }
   }
@@ -593,6 +609,7 @@ void Client::handleConnected()
   setupConnection();
 
   // reset clipboard state
+  m_singleClipboard = false;
   for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
     m_ownClipboard[id] = false;
     resetClipboardCache(id);
@@ -667,6 +684,8 @@ void Client::handleClipboardGrabbed(const Event &event)
   }
 
   const auto *info = static_cast<const IComputer::ClipboardInfo *>(event.getData());
+  if (!shouldSyncClipboard(info->m_id, m_singleClipboard))
+    return;
 
   // grab ownership
   m_server->onGrabClipboard(info->m_id);

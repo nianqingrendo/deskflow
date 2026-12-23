@@ -247,6 +247,42 @@ void ServerConfigTests::legacyScreenModifiers()
   QCOMPARE(Settings::value(ctrlKey).toString(), "meta");
 }
 
+/// 仅新设备能按握手采用预设，旧配置、手动原位和外部选项优先。无参数及返回值，解析异常由 QtTest 处理。
+void ServerConfigTests::detectedMacPreservesExistingMappings()
+{
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const auto previous = Settings::settingsFile();
+  const auto restore = qScopeGuard([previous] { Settings::setSettingsFile(previous); });
+  Settings::setSettingsFile(dir.filePath("Deskflow.conf"));
+  Settings::setValue(Settings::Core::ComputerName, "Host");
+  Settings::setValue(Settings::Server::ExternalConfig, true);
+  for (const auto *name : {"Host", "Office", "Manual", "Legacy", "External"})
+    Settings::setValue(Settings::Computer::Name.arg(name), name);
+  Settings::setValue(Settings::Computer::ModifierCtrl.arg("Manual"), "none");
+  Settings::setValue(Settings::Computer::ModifierCtrl.arg("Legacy"), "ctrl");
+  Settings::setValue(Settings::Computer::AutomaticModifiers.arg("Office"), true);
+  Settings::setValue(Settings::Computer::AutomaticModifiers.arg("Manual"), true);
+  Settings::setValue(Settings::Computer::AutomaticModifiers.arg("External"), true);
+  std::istringstream input("section: screens\nExternal:\nctrl = alt\nend\n");
+  Config config(nullptr);
+  input >> config;
+  QCOMPARE(config.clientOptions("Office", true).at(kOptionModifierMapForControl), OptionValue(kKeyModifierIDSuper));
+  QCOMPARE(config.clientOptions("Office", true).at(kOptionModifierMapForSuper), OptionValue(kKeyModifierIDControl));
+  QCOMPARE(config.clientOptions("Office", false).at(kOptionModifierMapForControl), OptionValue(kKeyModifierIDControl));
+  QCOMPARE(config.clientOptions("Manual", true).at(kOptionModifierMapForControl), OptionValue(kKeyModifierIDNull));
+  QCOMPARE(config.clientOptions("Legacy", true).at(kOptionModifierMapForControl), OptionValue(kKeyModifierIDControl));
+  QCOMPARE(config.clientOptions("External", true).at(kOptionModifierMapForControl), OptionValue(kKeyModifierIDAlt));
+  QVERIFY(!config.isPair());
+  Config pair(nullptr);
+  QVERIFY(pair.addComputer("Host"));
+  QVERIFY(pair.addComputer("Office"));
+  QVERIFY(pair.addAlias("Office", "Alias"));
+  QVERIFY(pair.isPair());
+  QVERIFY(pair.addComputer("Third"));
+  QVERIFY(!pair.isPair());
+}
+
 /** 验证残缺的 screens 段抛出读取异常且不会替换原配置，无参数或返回值。 */
 void ServerConfigTests::unterminatedScreensPreserveLoadedConfig()
 {

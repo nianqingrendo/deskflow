@@ -133,6 +133,7 @@ private:
 
   public:
     ScreenOptions m_options;
+    bool m_autoModifiers = false;
   };
   using CellMap = std::map<std::string, Cell, deskflow::string::CaselessCmp>;
   using NameMap = std::map<std::string, std::string, deskflow::string::CaselessCmp>;
@@ -350,6 +351,15 @@ public:
   options.
   */
   const ScreenOptions *getOptions(const std::string &name) const;
+
+  ScreenOptions clientOptions(const std::string &name, bool macPreset) const;
+
+  /// 仅配置一台主机和一台客户端时返回真，别名不计入设备。无参数，不抛异常。
+  bool isPair() const noexcept
+  {
+    constexpr size_t kPairSize = 2;
+    return m_map.size() == kPairSize;
+  }
 
   //! Check for lock to computer action
   /*!

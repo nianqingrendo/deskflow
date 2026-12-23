@@ -74,6 +74,13 @@ void Computer::saveSettings(QSettingsProxy &settings) const
       Settings::Computer::SwitchCornerBottomRight.arg(computerName), m_SwitchCorners[static_cast<int>(BottomRight)]
   );
 
+#ifdef Q_OS_WIN
+  // 预览值不是用户选择，保持键值未设置，后续连接才能根据握手选择默认值。
+  const bool automatic = m_autoModifiers && !isServer();
+  Settings::setValue(Settings::Computer::AutomaticModifiers.arg(computerName), automatic);
+  if (automatic)
+    return;
+#endif
   const auto &keys = Settings::Computer::ModifierKeys;
   for (qsizetype i = 0; i < keys.size(); ++i)
     Settings::setValue(keys.at(i).arg(computerName), valueToKeyboardModifierOption(m_Modifiers.at(i)));
@@ -88,6 +95,9 @@ void Computer::setName(const QString &name)
 
 void Computer::loadModifiers(const QString &name)
 {
+#ifdef Q_OS_WIN
+  m_autoModifiers = Settings::usesAutomaticModifiers(name);
+#endif
   m_Modifiers = Settings::computerModifiers(name);
   m_Modifiers.append(static_cast<int>(KeyboardModifier::None));
 }
@@ -101,5 +111,6 @@ bool Computer::operator==(const Computer &computer) const
 {
   return m_Name == computer.m_Name && m_Aliases == computer.m_Aliases && m_Modifiers == computer.m_Modifiers &&
          m_SwitchCorners == computer.m_SwitchCorners && m_SwitchCornerSize == computer.m_SwitchCornerSize &&
-         m_Fixes == computer.m_Fixes && m_Swapped == computer.m_Swapped && m_isServer == computer.m_isServer;
+         m_Fixes == computer.m_Fixes && m_Swapped == computer.m_Swapped && m_isServer == computer.m_isServer &&
+         m_autoModifiers == computer.m_autoModifiers;
 }

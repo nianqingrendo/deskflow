@@ -6,6 +6,10 @@
  */
 
 #include "deskflow/Clipboard.h"
+
+#include <algorithm>
+#include <iterator>
+
 #include "base/Log.h"
 
 //
@@ -108,22 +112,61 @@ std::string Clipboard::get(Format format) const
   return m_data[static_cast<int>(format)];
 }
 
-void Clipboard::unmarshall(const std::string &data, Time time)
+bool Clipboard::unmarshall(const std::string &data, Time time)
 {
-  IClipboard::unmarshall(this, data, time);
+  return IClipboard::unmarshall(this, data, time);
+}
+
+bool Clipboard::prepareForTransfer(std::size_t maximumBytes)
+{
+  constexpr auto countBytes = sizeof(uint32_t);
+  constexpr auto headerBytes = 2 * sizeof(uint32_t);
+  std::scoped_lock lock{m_mutex};
+  auto remaining = maximumBytes >= countBytes ? maximumBytes - countBytes : 0;
+  bool usable = false;
+  // 按协议的文本、HTML、位图顺序保留可用格式。大图超限时不影响较小的文本。
+  for (int i = 0; i < static_cast<int>(Format::TotalFormats); ++i) {
+    if (!m_added[i])
+      continue;
+    if (m_data[i].empty() || remaining < headerBytes || m_data[i].size() > remaining - headerBytes) {
+      std::string{}.swap(m_data[i]);
+      m_added[i] = false;
+      continue;
+    }
+    remaining -= headerBytes + m_data[i].size();
+    usable = true;
+  }
+  return usable;
 }
 
 std::string Clipboard::marshall() const
 {
-  return IClipboard::marshall(this);
+  // 直接从受锁保护的内存写入最终编码，避免复制全部图片后再逐项拼接。
+  std::scoped_lock lock{m_mutex};
+  std::string data;
+  data.reserve(encodedSize());
+  writeUInt32(&data, static_cast<uint32_t>(std::count(std::begin(m_added), std::end(m_added), true)));
+  for (uint32_t index = 0; index < std::size(m_added); ++index) {
+    if (m_added[index]) {
+      writeUInt32(&data, index);
+      writeUInt32(&data, static_cast<uint32_t>(m_data[index].size()));
+      data.append(m_data[index]);
+    }
+  }
+  return data;
 }
 
 std::size_t Clipboard::marshalledSize() const
 {
+  std::scoped_lock lock{m_mutex};
+  return encodedSize();
+}
+
+std::size_t Clipboard::encodedSize() const noexcept
+{
   // 与 IClipboard::marshall 一致，先写格式数，再逐项写格式编号、长度和原始字节。
   constexpr std::size_t formatCountBytes = sizeof(uint32_t);
   constexpr std::size_t formatHeaderBytes = sizeof(uint32_t) + sizeof(uint32_t);
-  std::scoped_lock lock{m_mutex};
   std::size_t size = formatCountBytes;
   for (int index = 0; index < static_cast<int>(Format::TotalFormats); ++index) {
     if (m_added[index]) {

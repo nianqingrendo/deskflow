@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 声明 Windows 设备的输入控制、系统事件和剪贴板同步状态。
  * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -13,12 +13,14 @@
 #include "platform/MSWindowsPowerManager.h"
 
 #include <map>
+#include <memory>
 #include <string>
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
 class EventQueueTimer;
+class MSWindowsClipboard;
 class MSWindowsDesks;
 class MSWindowsKeyState;
 class MSWindowsScreenSaver;
@@ -301,6 +303,8 @@ private:
   // clipboard stuff.  our window is used mainly as a clipboard
   // owner and as a link in the clipboard viewer chain.
   HWND m_window = nullptr;
+  // Windows 的两个协议编号共用一个系统剪贴板，最多保留一份待写内容。
+  std::unique_ptr<MSWindowsClipboard> m_clipboardWriter;
   DWORD m_clipboardSequenceNumber = 0;
   bool m_ownClipboard = false;
 

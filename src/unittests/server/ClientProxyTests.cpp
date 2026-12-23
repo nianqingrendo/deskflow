@@ -9,6 +9,7 @@
 #include "../deskflow/MockEventQueue.h"
 #include "deskflow/AppUtil.h"
 #include "deskflow/Clipboard.h"
+#include "deskflow/ProtocolUtil.h"
 #include "io/IStream.h"
 #include "server/ClientProxy1_0.h"
 #include "server/ClientProxy1_1.h"
@@ -16,6 +17,8 @@
 #include "server/ClientProxy1_7.h"
 #include "server/ClientProxy1_8.h"
 
+#include <algorithm>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -63,10 +66,16 @@ public:
   {
   }
 
-  uint32_t read(void *, uint32_t) override
+  uint32_t read(void *dst, uint32_t requested) override
   {
-    return 0;
+    const auto count = std::min(requested, static_cast<uint32_t>(input.size()));
+    if (dst && count)
+      std::memcpy(dst, input.constData(), count);
+    input.remove(0, count);
+    return count;
   }
+
+  QByteArray input;
 
   void flush() override
   {
@@ -134,9 +143,13 @@ public:
   /// 记录 type 对应的发送处理器 handler。单代理不区分目标，无返回值，复制失败可能抛出 std::bad_alloc。
   void addHandler(EventTypes type, void *, const EventHandler &handler) override
   {
+    if (type == EventTypes::StreamInputReady)
+      inputReady = handler;
     if (type == EventTypes::ClipboardSending)
       m_send = handler;
   }
+
+  EventHandler inputReady;
 
   /// 消费 event，并在调用后释放数据。无返回值，处理器异常向上传递。
   void addEvent(Event &&event) override
@@ -177,6 +190,28 @@ void ClientProxyTests::initTestCase()
 {
   // the 1.8 constructor reads the keyboard layouts through AppUtil::instance()
   static TestAppUtil appUtil;
+}
+
+/// 验证旧协议、缺省值和未知标识不会启用 Mac，正常握手仍确认。无参数、返回值，异常由 QtTest 处理。
+void ClientProxyTests::macHintOnlyInProtocol18()
+{
+  for (const int minor : {6, 7, 8}) {
+    for (const int hint : {0, 1, int(kInfoMacClient)}) {
+      ProxyUnderTest test(minor);
+      ProtocolUtil::writef(test.stream, kMsgDInfo, 0, 0, 800, 600, hint, 40, 50);
+      test.stream->input = test.stream->take();
+      QVERIFY(test.events.inputReady);
+      test.events.inputReady(Event(EventTypes::StreamInputReady, test.stream));
+      QCOMPARE(test.stream->take(), QByteArray("CIAK"));
+      QCOMPARE(test.proxy->isMacClient(), minor == 8 && hint == kInfoMacClient);
+      // 显示器变化补发的 DINF 不能改变已协商的提示。
+      ProtocolUtil::writef(test.stream, kMsgDInfo, 0, 0, 640, 480, hint ? 0 : kInfoMacClient, 20, 20);
+      test.stream->input = test.stream->take();
+      test.events.inputReady(Event(EventTypes::StreamInputReady, test.stream));
+      QCOMPARE(test.stream->take(), QByteArray("CIAK"));
+      QCOMPARE(test.proxy->isMacClient(), minor == 8 && hint == kInfoMacClient);
+    }
+  }
 }
 
 // These formats are frozen because shipped third-party clients parse them byte
@@ -256,7 +291,7 @@ void ClientProxyTests::clipboardSnapshotSentOnce()
                         "DCLP" + QByteArray::fromHex("00 00000000 02 0000000f") + encoded +
                         "DCLP" + QByteArray::fromHex("00 00000000 03 00000000");
   Clipboard clipboard;
-  const auto data = encoded.toStdString();
+  const auto data = std::make_shared<const std::string>(encoded.toStdString());
   for (const int minor : {6, 7, 8}) {
     ProxyUnderTest test(minor);
     test.proxy->setClipboardSnapshot(kClipboardClipboard, &clipboard, data);
@@ -274,7 +309,7 @@ void ClientProxyTests::emptyClipboardSnapshot()
   constexpr int protocolMinor = 6;
   ProxyUnderTest test(protocolMinor);
   Clipboard clipboard;
-  const auto data = clipboard.marshall();
+  const auto data = std::make_shared<const std::string>(clipboard.marshall());
   test.proxy->setClipboardSnapshot(kClipboardEnd, &clipboard, data);
   test.proxy->setClipboardSnapshot(kClipboardSelection, &clipboard, {});
   QVERIFY(test.stream->take().isEmpty());
