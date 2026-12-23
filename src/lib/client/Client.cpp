@@ -424,7 +424,7 @@ void Client::sendClipboard(ClipboardID id)
     if (!m_sentClipboard[id] || data != m_dataClipboard[id]) {
       m_sentClipboard[id] = true;
       m_dataClipboard[id] = std::move(data);
-      m_server->onClipboardChanged(id, &clipboard);
+      m_server->onClipboardChanged(id, m_dataClipboard[id]);
     }
   }
 }

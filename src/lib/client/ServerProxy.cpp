@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 处理服务器控制消息并发送本机输入状态和剪贴板快照。
  * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016, 2026 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -362,10 +362,9 @@ bool ServerProxy::onGrabClipboard(ClipboardID id)
   return true;
 }
 
-void ServerProxy::onClipboardChanged(ClipboardID id, const IClipboard *clipboard)
+void ServerProxy::onClipboardChanged(ClipboardID id, const std::string &data)
 {
-  std::string data = IClipboard::marshall(clipboard);
-  LOG_DEBUG("sending clipboard %d seqnum=%d", id, m_seqNum);
+  LOG_DEBUG("发送剪贴板 %d，序号 %u", id, m_seqNum);
 
   StreamChunker::sendClipboard(data, data.size(), id, m_seqNum, m_events, this);
 }

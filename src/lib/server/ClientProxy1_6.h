@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 声明协议 1.6 的远程客户端代理和剪贴板分块收发接口。
  * SPDX-FileCopyrightText: (C) 2015 - 2016 Synergy App Ltd
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
@@ -22,6 +22,8 @@ public:
   ~ClientProxy1_6() override;
 
   void setClipboard(ClipboardID id, const IClipboard *clipboard) override;
+  /// 按 id 发送已编码的 data，不持有原剪贴板或数据引用。无返回值，分配失败可抛出 std::bad_alloc。
+  void setClipboardSnapshot(ClipboardID id, const IClipboard *, const std::string &data) override;
   bool recvClipboard() override;
 
 private:

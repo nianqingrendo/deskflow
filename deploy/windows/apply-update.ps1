@@ -17,6 +17,11 @@ try {
         (Get-Item -LiteralPath $target).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
         throw '要求独立的便携版安装目录'
     }
+    $supported = '^(docs|plugins|settings|translations|deskflow(-core)?\.exe|[^\\]+\.dll|LICENSE(_EXCEPTION)?|README\.txt)$'
+    if (Get-ChildItem -LiteralPath $target -Force | Where-Object { $_.Name -notmatch $supported -or
+            $_.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) }) {
+        throw '安装目录包含其他文件或链接，已取消自动替换'
+    }
     $owner = Get-Process -Id ([int]$env:DESKFLOW_PARENT) -ErrorAction SilentlyContinue
     if ($owner -and -not $owner.WaitForExit($timeoutMs)) { throw '原程序仍在运行' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -57,6 +62,10 @@ try {
         throw
     }
     [IO.File]::WriteAllText($log, ('已完成升级，前一版保存在 ' + $backup))
+    if ([IO.Path]::GetFileName($archive) -eq 'Deskflow-win-x64-update.zip' -and
+        [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($archive)) -match '^update-[a-zA-Z0-9]{6}$') {
+        [IO.File]::Delete($archive)
+    }
 } finally {
     if (-not [IO.File]::Exists($log)) { [IO.File]::WriteAllText($log, ('升级未完成。' + $Error[0])) }
 }

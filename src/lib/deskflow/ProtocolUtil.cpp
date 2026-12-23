@@ -12,11 +12,10 @@
 #include "deskflow/ProtocolTypes.h"
 #include "io/IStream.h"
 #include <array>
-#include <QScopeGuard>
-#include <limits>
-#include <stdexcept>
-
 #include <cstring>
+#include <limits>
+#include <new>
+#include <stdexcept>
 #include <vector>
 
 //
@@ -81,8 +80,16 @@ void ProtocolUtil::writef(deskflow::IStream *stream, const char *fmt, ...)
   buffer.reserve(kInputMessageCapacity);
   va_list args;
   va_start(args, fmt);
-  const auto cleanup = qScopeGuard([&args] { va_end(args); });
-  writef(buffer, fmt, args);
+  try {
+    writef(buffer, fmt, args);
+  } catch (const std::bad_alloc &) {
+    va_end(args);
+    throw;
+  } catch (const std::length_error &) {
+    va_end(args);
+    throw;
+  }
+  va_end(args);
   if (buffer.size() > (std::numeric_limits<uint32_t>::max)())
     throw std::length_error("消息超出协议允许的长度");
   if (!buffer.empty())

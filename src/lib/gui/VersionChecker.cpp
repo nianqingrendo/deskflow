@@ -27,15 +27,21 @@ constexpr qint64 kMaxPackage = 256 * 1024 * 1024;
 constexpr qint64 kReadBuffer = 64 * 1024;
 constexpr int kTimeoutMs = 30000;
 constexpr int kHttpOk = 200;
+constexpr int kHttpFound = 302;
 constexpr int kVersionSegments = 4;
 const auto kTagPrefix = QStringLiteral("df-");
+
+// 仅在可退出升级的平台返回固定文件名，安装版及其余平台只通知。
+QString platformAsset()
+{
 #if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
-const auto kAsset = QStringLiteral("Deskflow-win-x64-update.zip");
+  return Settings::isPortableMode() ? QStringLiteral("Deskflow-win-x64-update.zip") : QString{};
 #elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
-const auto kAsset = QStringLiteral("Deskflow-mac-arm64-update.zip");
+  return QStringLiteral("Deskflow-mac-arm64-update.zip");
 #else
-const QString kAsset;
+  return {};
 #endif
+}
 } // namespace
 
 VersionChecker::VersionChecker(QObject *parent) : QObject(parent), m_network{new QNetworkAccessManager(this)}
@@ -119,9 +125,10 @@ void VersionChecker::request(const QUrl &url)
       reply->abort();
   });
   connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
+    const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     while (reply->bytesAvailable() > 0) {
       const auto data = reply->read(kReadBuffer);
-      if (data.isEmpty() || !appendData(data)) {
+      if (data.isEmpty() || !appendData(status, data)) {
         reply->abort();
         return;
       }
@@ -130,8 +137,12 @@ void VersionChecker::request(const QUrl &url)
   connect(reply, &QNetworkReply::finished, this, [this, reply]() { replyFinished(reply); });
 }
 
-bool VersionChecker::appendData(const QByteArray &data)
+bool VersionChecker::appendData(int status, const QByteArray &data)
 {
+  // GitHub 返回的 302 可能含有 HTML，只有最终 200 的正文能写入文件或参与摘要计算。
+  if (status != kHttpOk)
+    return status == kHttpFound && m_file.isOpen();
+
   if (m_file.isOpen()) {
     if (data.size() > m_release.size - m_file.pos() || m_file.write(data) != data.size())
       return false;
@@ -162,20 +173,20 @@ void VersionChecker::replyFinished(QNetworkReply *reply)
     return;
   }
 
-  m_release = success ? parseRelease(m_metadata, kVersion, kAsset) : Release{};
+  m_release = success ? parseRelease(m_metadata, kVersion, platformAsset()) : Release{};
   m_metadata.clear();
   if (!success)
     qWarning("无法取得正式发布信息，HTTP 状态码 %d。", status);
   if (m_release.version.isEmpty())
     return;
 
-  Q_EMIT updateFound(m_release.version);
   if (!m_release.url.isEmpty()) {
     if (openPackage())
       request(m_release.url);
     else
       qWarning("无法创建更新包暂存文件，保留当前版本。");
   }
+  Q_EMIT updateFound(m_release.version);
 }
 
 bool VersionChecker::openPackage()
@@ -200,7 +211,11 @@ bool VersionChecker::finishPackage()
 
   m_file.close();
   m_stagedPath = m_file.fileName();
-  // 暂存包由退出升级流程再次校验并清理，此处不解压或执行。
-  m_directory->setAutoRemove(false);
   return true;
+}
+
+void VersionChecker::handOff() const
+{
+  if (!m_stagedPath.isEmpty())
+    m_directory->setAutoRemove(false);
 }

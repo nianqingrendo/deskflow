@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 按协议 1.6 发送剪贴板快照并重组客户端发来的数据。
  * SPDX-FileCopyrightText: (C) 2015 - 2016 Synergy App Ltd
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
@@ -33,19 +33,20 @@ ClientProxy1_6::~ClientProxy1_6()
 
 void ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard *clipboard)
 {
-  // ignore if this clipboard is already clean
-  if (m_clipboard[id].m_dirty) {
-    // this clipboard is now clean
-    m_clipboard[id].m_dirty = false;
-    Clipboard::copy(&m_clipboard[id].m_clipboard, clipboard);
-
-    std::string data = m_clipboard[id].m_clipboard.marshall();
-
-    size_t size = data.size();
-    LOG_DEBUG("sending clipboard %d to \"%s\"", id, getName().c_str());
-
-    StreamChunker::sendClipboard(data, size, id, 0, m_events, this);
+  if (id < kClipboardEnd && m_clipboard[id].m_dirty && clipboard != nullptr) {
+    setClipboardSnapshot(id, clipboard, IClipboard::marshall(clipboard));
   }
+}
+
+void ClientProxy1_6::setClipboardSnapshot(ClipboardID id, const IClipboard *, const std::string &data)
+{
+  // 空字符串代表尚未取得快照，正常的空剪贴板仍有格式计数字段。
+  if (id >= kClipboardEnd || !m_clipboard[id].m_dirty || data.empty()) {
+    return;
+  }
+  LOG_DEBUG("向设备 %s 发送剪贴板 %d", getName().c_str(), id);
+  StreamChunker::sendClipboard(data, data.size(), id, 0, m_events, this);
+  m_clipboard[id].m_dirty = false;
 }
 
 bool ClientProxy1_6::recvClipboard()

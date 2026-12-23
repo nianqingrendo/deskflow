@@ -49,6 +49,22 @@ jobs:
         working-directory: build
         run: cpack -G ZIP -C Release
       - uses: ./.github/actions/test-package
+      - name: 核对空白配置并生成不带用户设置的自动更新包
+        run: |
+          $core = @(Get-ChildItem tmp/deskflow-pkg -Recurse -File -Filter deskflow-core.exe)
+          if ($core.Count -ne 1) { throw '便携包内缺少唯一核心程序' }
+          $root = $core[0].Directory.FullName
+          $config = @(Get-ChildItem "$root/settings" -Force -Recurse -File)
+          if ($config.Count -ne 1 -or $config[0].Name -ne 'Deskflow.conf' -or
+              [IO.File]::ReadAllText($config[0].FullName).Trim()) { throw '便携包存在非空配置' }
+          $version = '1.27.0.' + (git rev-list --count v1.27.0..HEAD)
+          foreach ($exe in @('deskflow.exe','deskflow-core.exe')) {
+            if ((Get-Item "$root/$exe").VersionInfo.ProductVersion -ne $version) { throw '便携包版本不一致' }
+          }
+          $stage = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/deskflow-update").FullName
+          Get-ChildItem -LiteralPath $root -Force | Where-Object { $_.Name -ne 'settings' } | Copy-Item -Destination $stage -Recurse
+          if (Test-Path "$stage/settings") { throw '更新包不能含有设置目录' }
+          [IO.Compression.ZipFile]::CreateFromDirectory($stage, "$PWD/build/Deskflow-win-x64-update.zip")
       - name: 用相同的编译选项和输入比较两版缓冲区
         run: |
           $bench = 'build/src/unittests/net/StreamBufferTests.exe'
@@ -67,6 +83,7 @@ jobs:
           name: deskflow-win-x64
           path: |
             build/deskflow-*-portable.zip
+            build/Deskflow-win-x64-update.zip
             build/optimized.txt
             build/baseline.txt
             build/clipboard.txt

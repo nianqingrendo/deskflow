@@ -497,7 +497,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
         if (clipboard.m_clipboardData.empty() || clipboard.m_clipboardData.size() > getMaximumClipboardSizeBytes()) {
           continue;
         }
-        m_active->setClipboard(id, &clipboard.m_clipboard);
+        m_active->setClipboardSnapshot(id, &clipboard.m_clipboard, clipboard.m_clipboardData);
       }
     }
 
@@ -1505,7 +1505,7 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
   }
 
   // send the new clipboard to the active computer
-  m_active->setClipboard(id, &clipboard.m_clipboard);
+  m_active->setClipboardSnapshot(id, &clipboard.m_clipboard, clipboard.m_clipboardData);
 }
 
 void Server::onScreensaver(bool activated)

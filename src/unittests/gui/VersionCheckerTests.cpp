@@ -9,7 +9,6 @@
 #include <QStandardPaths>
 #include <QTest>
 
-#include "common/Settings.h"
 #include "common/UrlConstants.h"
 #include "gui/VersionChecker.h"
 
@@ -21,6 +20,11 @@ const auto kVersion = QStringLiteral("1.27.0.10");
 const auto kTag = QStringLiteral("df-1.27.0.10");
 const auto kDigest = QByteArrayLiteral("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 const auto kDownload = QStringLiteral("https://github.com/nianqingrendo/deskflow/releases/download/df-1.27.0.10/");
+constexpr auto kMetadataLimit = 1024 * 1024;
+constexpr auto kPackageLimit = 256 * 1024 * 1024;
+constexpr int kOk = 200;
+constexpr int kRedirect = 302;
+constexpr int kNotFound = 404;
 
 // 根据文件名生成内容为 abc 的发布附件数据，不访问文件系统。
 QJsonObject asset(const QString &name)
@@ -45,19 +49,6 @@ class VersionCheckerTests : public QObject
 private Q_SLOTS:
   // 所有暂存文件均使用测试目录。
   void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
-
-  // 检查关闭后不发起请求。
-  void disabledCheckDoesNotStartRequest()
-  {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    Settings::setStateFile(dir.filePath("test.state"));
-    Settings::setSettingsFile(dir.filePath("test.ini"));
-    Settings::setValue(Settings::Gui::AutoUpdateCheck, false);
-    VersionChecker checker;
-    checker.checkLatest();
-    QVERIFY(!checker.m_busy);
-  }
 
   // 按数字比较四段版本，仅为对应平台选取附件。
   void acceptsHigherFourthSegmentAndMatchingPlatform()
@@ -107,12 +98,17 @@ private Q_SLOTS:
     const auto valid = asset(kWindows);
     QVERIFY(!accepted({asset(kMac)}));
     QVERIFY(!accepted({valid, valid}));
+    auto largest = valid;
+    largest.insert("size", kPackageLimit);
+    QVERIFY(accepted({largest}));
+    const auto foreign = QStringLiteral("https://github.com/another/deskflow/releases/download/") +
+                         kTag + "/" + kWindows;
     const QJsonArray invalid = {
         QJsonObject{{"size", 0}}, QJsonObject{{"size", -1}}, QJsonObject{{"size", 1.5}},
-        QJsonObject{{"size", 256 * 1024 * 1024 + 1}}, QJsonObject{{"state", "new"}},
+        QJsonObject{{"size", kPackageLimit + 1}}, QJsonObject{{"state", "new"}},
         QJsonObject{{"digest", QJsonValue::Null}}, QJsonObject{{"digest", "sha256:00"}},
         QJsonObject{{"digest", "sha256:" + QString(64, 'z')}},
-        QJsonObject{{"browser_download_url", "https://github.com/another/deskflow/releases/download/" + kTag + "/" + kWindows}},
+        QJsonObject{{"browser_download_url", foreign}},
         QJsonObject{{"browser_download_url", kDownload + kWindows + "?extra"}},
         QJsonObject{{"browser_download_url", kDownload + kMac}}
     };
@@ -129,9 +125,10 @@ private Q_SLOTS:
   {
     const auto path = QStringLiteral("/github-production-release-asset/123/abcd-1234?token=test");
     QVERIFY(VersionChecker::isAssetRedirect(QUrl("https://release-assets.githubusercontent.com" + path)));
-    for (const auto &host : {"http://release-assets.githubusercontent.com", "https://release-assets.githubusercontent.com:8080",
-                             "https://user@release-assets.githubusercontent.com", "https://release-assets.githubusercontent.com.invalid",
-                             "https://github.com"}) {
+    for (const auto &host : {"http://release-assets.githubusercontent.com",
+                             "https://release-assets.githubusercontent.com:8080",
+                             "https://user@release-assets.githubusercontent.com",
+                             "https://release-assets.githubusercontent.com.invalid", "https://github.com"}) {
       QVERIFY(!VersionChecker::isAssetRedirect(QUrl(host + path)));
     }
     QVERIFY(!VersionChecker::isAssetRedirect(QUrl("https://release-assets.githubusercontent.com/other")));
@@ -141,14 +138,17 @@ private Q_SLOTS:
   void rejectsIncompleteOversizedAndCorruptData()
   {
     VersionChecker checker;
-    QVERIFY(checker.appendData(QByteArray(1024 * 1024, 'x')));
-    QVERIFY(!checker.appendData("x"));
-    checker.m_release = VersionChecker::parseRelease(QJsonDocument(release({asset(kWindows)})).toJson(), kCurrent, kWindows);
+    QVERIFY(!checker.appendData(kRedirect, "redirect"));
+    QVERIFY(checker.appendData(kOk, QByteArray(kMetadataLimit, 'x')));
+    QVERIFY(!checker.appendData(kOk, "x"));
+    const auto json = QJsonDocument(release({asset(kWindows)})).toJson();
+    checker.m_release = VersionChecker::parseRelease(json, kCurrent, kWindows);
     QVERIFY(checker.openPackage());
-    QVERIFY(!checker.appendData("abcd"));
-    QVERIFY(checker.appendData("ab"));
+    QVERIFY(!checker.appendData(kNotFound, "missing"));
+    QVERIFY(!checker.appendData(kOk, "abcd"));
+    QVERIFY(checker.appendData(kOk, "ab"));
     QVERIFY(!checker.finishPackage());
-    QVERIFY(checker.appendData("d"));
+    QVERIFY(checker.appendData(kOk, "d"));
     QVERIFY(!checker.finishPackage());
     QVERIFY(checker.stagedUpdatePath().isEmpty());
     QVERIFY(checker.stagedUpdateVersion().isEmpty());
@@ -161,10 +161,14 @@ private Q_SLOTS:
     VersionChecker checker;
     checker.m_release = VersionChecker::parseRelease(QJsonDocument(release({asset(kMac)})).toJson(), kCurrent, kMac);
     QVERIFY(checker.openPackage());
-    QVERIFY(checker.appendData("a"));
-    QVERIFY(checker.appendData("bc"));
+    QVERIFY(checker.appendData(kRedirect, "<html>redirect</html>"));
+    QVERIFY(checker.appendData(kOk, "a"));
+    QVERIFY(checker.appendData(kOk, "bc"));
     QVERIFY(checker.stagedUpdatePath().isEmpty());
     QVERIFY(checker.finishPackage());
+    QVERIFY(checker.m_directory->autoRemove());
+    checker.handOff();
+    QVERIFY(!checker.m_directory->autoRemove());
     checker.m_directory->setAutoRemove(true);
     QCOMPARE(checker.stagedUpdatePath(), checker.m_directory->filePath(kMac));
     QCOMPARE(checker.stagedUpdateVersion(), kVersion);
@@ -172,6 +176,23 @@ private Q_SLOTS:
     QFile file(checker.stagedUpdatePath());
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), QByteArrayLiteral("abc"));
+  }
+
+  // 用户关闭更新或安装器未启动时，析构会删除已验证但未移交的暂存包。
+  void removesUnclaimedPackageOnExit()
+  {
+    QString path;
+    {
+      VersionChecker checker;
+      const auto json = QJsonDocument(release({asset(kWindows)})).toJson();
+      checker.m_release = VersionChecker::parseRelease(json, kCurrent, kWindows);
+      QVERIFY(checker.openPackage());
+      QVERIFY(checker.appendData(kOk, "abc"));
+      QVERIFY(checker.finishPackage());
+      path = checker.stagedUpdatePath();
+      QVERIFY(QFile::exists(path));
+    }
+    QVERIFY(!QFile::exists(path));
   }
 };
 

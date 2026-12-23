@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 声明客户端使用的服务器协议代理和剪贴板快照接口。
  * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016, 2026 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
@@ -7,6 +7,8 @@
  */
 
 #pragma once
+
+#include <string>
 
 #include "common/Enums.h"
 #include "deskflow/ClipboardChunk.h"
@@ -16,7 +18,6 @@
 class Client;
 class ClientInfo;
 class EventQueueTimer;
-class IClipboard;
 namespace deskflow {
 class IStream;
 }
@@ -49,7 +50,8 @@ public:
 
   void onInfoChanged();
   bool onGrabClipboard(ClipboardID);
-  void onClipboardChanged(ClipboardID, const IClipboard *);
+  /// 分块发送剪贴板 id 对应的已编码 data。无返回值，分配失败可抛出 std::bad_alloc。
+  void onClipboardChanged(ClipboardID id, const std::string &data);
 
   //@}
 

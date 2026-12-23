@@ -61,6 +61,7 @@
 #include <QScrollBar>
 #include <QSettings>
 
+#include <chrono>
 #include <memory>
 
 #if defined(Q_OS_MACOS)
@@ -219,7 +220,9 @@ void installOnExit(const VersionChecker &checker)
 #else
   return;
 #endif
-  if (!updater.startDetached())
+  if (updater.startDetached())
+    checker.handOff();
+  else
     qWarning() << "无法启动退出更新，保留当前版本" << updater.errorString();
 }
 } // namespace

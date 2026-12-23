@@ -33,6 +33,9 @@ public:
   QString stagedUpdateVersion() const { return m_stagedPath.isEmpty() ? QString{} : m_release.version; }
   QByteArray stagedUpdateSha256() const { return m_stagedPath.isEmpty() ? QByteArray{} : m_release.sha256; }
 
+  // 仅在退出安装器启动成功后转交暂存目录清理责任，未交接的文件自动删除。
+  void handOff() const;
+
 Q_SIGNALS:
   void updateFound(const QString &version);
   void updateReady(const QString &version, const QString &path);
@@ -56,7 +59,7 @@ private:
 
   // 分别启动检查和下载请求，按上限接收数据，失败时丢弃本次响应。
   void request(const QUrl &url);
-  bool appendData(const QByteArray &data);
+  bool appendData(int status, const QByteArray &data);
   void replyFinished(QNetworkReply *reply);
 
   // 在私有目录中创建新文件，写入成功且长度与摘要一致时才移交路径。
