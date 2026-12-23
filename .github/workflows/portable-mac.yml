@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: eb849dc532d0b4f2af9b91eb02796ce2ea815ef1
+          ref: c9ad5769ae583f5e6edc3ed97665fbc1b59685a5
           fetch-depth: 0
           persist-credentials: false
 
