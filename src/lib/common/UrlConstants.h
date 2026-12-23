@@ -17,9 +17,17 @@ const auto kUrlSourceQuery = QStringLiteral("source=gui");
 const auto kUrlApp = QStringLiteral("https://%1").arg(kOrgDomain);
 const auto kUrlHelp = QStringLiteral("%1/help?%2").arg(kUrlApp, kUrlSourceQuery);
 const auto kUrlReleases = QStringLiteral("https://github.com/nianqingrendo/deskflow/releases");
-const auto kUrlDownload = kUrlReleases + QStringLiteral("/latest");
 const auto kUrlWiki = QStringLiteral("%1/wiki?%2").arg(kUrlApp, kUrlSourceQuery);
+const auto kMacUpdateFeed = QStringLiteral(
+    "https://api.github.com/repos/nianqingrendo/deskflow/contents/latest.json?ref=mac-updates"
+);
+#if defined(Q_OS_MACOS)
+const auto kUrlDownload = kUrlReleases + QStringLiteral("?q=df-mac-");
+const auto kUrlUpdateCheck = kMacUpdateFeed;
+#else
+const auto kUrlDownload = kUrlReleases + QStringLiteral("/latest");
 const auto kUrlUpdateCheck = QStringLiteral("https://api.github.com/repos/nianqingrendo/deskflow/releases/latest");
+#endif
 
 #if defined(Q_OS_LINUX)
 const auto kUrlGnomeTrayFix = QStringLiteral("https://extensions.gnome.org/extension/615/appindicator-support/");

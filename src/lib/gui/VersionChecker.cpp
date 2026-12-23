@@ -30,6 +30,7 @@ constexpr int kHttpOk = 200;
 constexpr int kHttpFound = 302;
 constexpr int kVersionSegments = 4;
 const auto kTagPrefix = QStringLiteral("df-");
+const auto kMacTagPrefix = QStringLiteral("df-mac-");
 const auto kMacAsset = QStringLiteral("Deskflow-mac-arm64-update.zip");
 
 // 发布正文只允许一个独立的签名行。这里限定编码，安装时再用固定公钥验签。
@@ -73,10 +74,11 @@ VersionChecker::parseRelease(const QByteArray &json, const QString &current, con
 {
   const auto root = QJsonDocument::fromJson(json).object();
   const auto tag = root.value("tag_name").toString();
-  if (root.value("draft").toBool(true) || root.value("prerelease").toBool(true) || !tag.startsWith(kTagPrefix))
+  const auto &prefix = asset == kMacAsset ? kMacTagPrefix : kTagPrefix;
+  if (root.value("draft").toBool(true) || root.value("prerelease").toBool(true) || !tag.startsWith(prefix))
     return {};
 
-  const auto version = tag.mid(kTagPrefix.size());
+  const auto version = tag.mid(prefix.size());
   const auto latest = QVersionNumber::fromString(version);
   const auto local = QVersionNumber::fromString(current);
   if (latest.segmentCount() != kVersionSegments || latest.toString() != version ||
@@ -133,6 +135,8 @@ void VersionChecker::request(const QUrl &url)
 {
   m_busy = true;
   QNetworkRequest request(url);
+  if (url == QUrl(kMacUpdateFeed))
+    request.setRawHeader("Accept", "application/vnd.github.raw+json");
   request.setRawHeader("User-Agent", "Deskflow-Updater");
   request.setRawHeader("Accept-Encoding", "identity");
   request.setTransferTimeout(kTimeoutMs);

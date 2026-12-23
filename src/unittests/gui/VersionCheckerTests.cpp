@@ -19,10 +19,12 @@ const auto kMac = QStringLiteral("Deskflow-mac-arm64-update.zip");
 const auto kCurrent = QStringLiteral("1.27.0.9");
 const auto kVersion = QStringLiteral("1.27.0.10");
 const auto kTag = QStringLiteral("df-1.27.0.10");
+const auto kMacTag = QStringLiteral("df-mac-1.27.0.10");
 const auto kSignature = QStringLiteral("MAYCAQECAQE=");
 const auto kSignatureLine = QStringLiteral("<!-- deskflow-mac-signature-v1:") + kSignature + " -->";
 const auto kDigest = QByteArrayLiteral("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 const auto kDownload = QStringLiteral("https://github.com/nianqingrendo/deskflow/releases/download/df-1.27.0.10/");
+const auto kMacDownload = QStringLiteral("https://github.com/nianqingrendo/deskflow/releases/download/df-mac-1.27.0.10/");
 constexpr auto kMetadataLimit = 1024 * 1024;
 constexpr auto kPackageLimit = 256 * 1024 * 1024;
 constexpr int kOk = 200;
@@ -34,14 +36,14 @@ QJsonObject asset(const QString &name)
 {
   return {
       {"name", name}, {"state", "uploaded"}, {"size", 3},
-      {"digest", "sha256:" + QString::fromLatin1(kDigest)}, {"browser_download_url", kDownload + name}
+      {"digest", "sha256:" + QString::fromLatin1(kDigest)}, {"browser_download_url", (name == kMac ? kMacDownload : kDownload) + name}
   };
 }
 
 // 将给定的附件列表包装为正式发布 JSON。
-QJsonObject release(const QJsonArray &assets)
+QJsonObject release(const QJsonArray &assets, const QString &tag = kTag)
 {
-  return {{"tag_name", kTag}, {"draft", false}, {"prerelease", false}, {"body", kSignatureLine}, {"assets", assets}};
+  return {{"tag_name", tag}, {"draft", false}, {"prerelease", false}, {"body", kSignatureLine}, {"assets", assets}};
 }
 } // namespace
 
@@ -56,12 +58,19 @@ private Q_SLOTS:
   // 按数字比较四段版本，仅为对应平台选取附件。
   void acceptsHigherFourthSegmentAndMatchingPlatform()
   {
+#if defined(Q_OS_MACOS)
+    QCOMPARE(kUrlUpdateCheck, QStringLiteral("https://api.github.com/repos/nianqingrendo/deskflow/contents/latest.json?ref=mac-updates"));
+#else
     QCOMPARE(kUrlUpdateCheck, QStringLiteral("https://api.github.com/repos/nianqingrendo/deskflow/releases/latest"));
-    const auto json = QJsonDocument(release({asset(kMac), asset(kWindows)})).toJson();
+#endif
+    const auto json = QJsonDocument(release({asset(kWindows)})).toJson();
+    const auto macJson = QJsonDocument(release({asset(kMac)}, kMacTag)).toJson();
+    QVERIFY(VersionChecker::parseRelease(json, kCurrent, kMac).version.isEmpty());
+    QVERIFY(VersionChecker::parseRelease(macJson, kCurrent, kWindows).version.isEmpty());
     for (const auto &name : {kWindows, kMac}) {
-      const auto latest = VersionChecker::parseRelease(json, kCurrent, name);
+      const auto latest = VersionChecker::parseRelease(name == kMac ? macJson : json, kCurrent, name);
       QCOMPARE(latest.version, kVersion);
-      QCOMPARE(latest.url, QUrl(kDownload + name));
+      QCOMPARE(latest.url, QUrl((name == kMac ? kMacDownload : kDownload) + name));
       QCOMPARE(latest.sha256, kDigest);
       QCOMPARE(latest.signature, name == kMac ? kSignature : QString{});
       QCOMPARE(latest.size, 3);
@@ -76,18 +85,18 @@ private Q_SLOTS:
 
   void acceptsMacSignatureWithUnixAndWindowsNewlines()
   {
-    auto root = release({asset(kMac)});
+    auto root = release({asset(kMac)}, kMacTag);
     for (const auto &newline : {QStringLiteral("\n"), QStringLiteral("\r\n")}) {
       root.insert("body", QStringLiteral("更新说明") + newline + kSignatureLine + newline + "结束");
       const auto latest = VersionChecker::parseRelease(QJsonDocument(root).toJson(), kCurrent, kMac);
       QCOMPARE(latest.signature, kSignature);
-      QCOMPARE(latest.url, QUrl(kDownload + kMac));
+      QCOMPARE(latest.url, QUrl(kMacDownload + kMac));
     }
   }
 
   void onlyNotifiesMacForMissingAmbiguousOrNonCanonicalSignatures()
   {
-    auto root = release({asset(kMac), asset(kWindows)});
+    auto root = release({asset(kMac)}, kMacTag);
     const auto oversized = QString::fromLatin1(QByteArray(73, 'a').toBase64());
     const QStringList bodies = {
         {}, "unsigned", "prefix " + kSignatureLine, kSignatureLine + " suffix",
@@ -105,7 +114,7 @@ private Q_SLOTS:
       const auto mac = VersionChecker::parseRelease(json, kCurrent, kMac);
       QCOMPARE(mac.version, kVersion);
       QVERIFY2(mac.url.isEmpty() && mac.signature.isEmpty(), qPrintable(body));
-      QCOMPARE(VersionChecker::parseRelease(json, kCurrent, kWindows).url, QUrl(kDownload + kWindows));
+      QVERIFY(VersionChecker::parseRelease(json, kCurrent, kWindows).url.isEmpty());
     }
   }
 
@@ -198,7 +207,7 @@ private Q_SLOTS:
   void stagesOnlyVerifiedPackage()
   {
     VersionChecker checker;
-    checker.m_release = VersionChecker::parseRelease(QJsonDocument(release({asset(kMac)})).toJson(), kCurrent, kMac);
+    checker.m_release = VersionChecker::parseRelease(QJsonDocument(release({asset(kMac)}, kMacTag)).toJson(), kCurrent, kMac);
     QVERIFY(checker.openPackage());
     QVERIFY(checker.appendData(kRedirect, "<html>redirect</html>"));
     QVERIFY(checker.appendData(kOk, "a"));
