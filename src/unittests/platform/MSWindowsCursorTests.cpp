@@ -20,7 +20,7 @@ class MSWindowsCursorTests final : public QObject
     return ShowCursor(TRUE);
   }
 
-private slots:
+private Q_SLOTS:
   /// 在虚拟桌面外验证中心附近的像素都能被置顶遮挡窗接管，窗口不抢占前台。
   void parkingWindowCoversCenterAndRoundingOffsetsWithoutActivation()
   {
