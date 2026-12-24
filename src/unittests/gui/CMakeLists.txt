@@ -36,5 +36,8 @@ foreach(test IN ITEMS ComputerSetupModelTests DeviceTopologyTests DesktopShellTe
   target_sources(${test} PRIVATE ../../apps/res/deskflow.qrc)
   if(WIN32)
     set_target_properties(${test} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${test}-bin")
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.29)
+      set_property(TARGET ${test} PROPERTY TEST_LAUNCHER "${CMAKE_COMMAND};-P;${CMAKE_CURRENT_SOURCE_DIR}/RunGuiTest.cmake")
+    endif()
   endif()
 endforeach()

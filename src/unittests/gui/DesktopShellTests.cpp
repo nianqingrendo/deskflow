@@ -28,6 +28,7 @@
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QStyle>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -53,11 +54,19 @@ private Q_SLOTS:
 #ifdef Q_OS_WIN
     QApplication::setStyle("fusion");
 #endif
-    const bool hasChineseFont = QFontDatabase::writingSystems().contains(QFontDatabase::SimplifiedChinese);
-    Settings::setValue(Settings::Core::Language, hasChineseFont ? "zh_CN" : "en");
     const auto captures = qEnvironmentVariable("DESKFLOW_UI_CAPTURES");
     if (!captures.isEmpty())
       QVERIFY2(QDir().mkpath(captures), qPrintable(captures));
+  }
+
+  void init()
+  {
+    const auto name = QString::fromUtf8(QTest::currentTestFunction());
+    Settings::setSettingsFile(m_workspace.filePath(name + ".conf"));
+    Settings::setStateFile(m_workspace.filePath(name + ".state"));
+    const bool hasChineseFont = QFontDatabase::writingSystems().contains(QFontDatabase::SimplifiedChinese);
+    Settings::setValue(Settings::Core::Language, hasChineseFont ? "zh_CN" : "en");
+    Settings::setValue(Settings::Core::ComputerName, "Windows-PC");
     Settings::setValue(Settings::Gui::Autohide, false);
     Settings::setValue(Settings::Gui::AutoStartCore, false);
     Settings::setValue(Settings::Gui::LogExpanded, false);
@@ -72,7 +81,6 @@ private Q_SLOTS:
   void firstUse()
   {
     Settings::setValue(Settings::Core::CoreMode, Mode::None);
-    Settings::setValue(Settings::Core::ComputerName, "Mac-mini");
     MainWindow window;
     window.resize(1024, 732);
     window.show();
@@ -85,8 +93,8 @@ private Q_SLOTS:
     auto host = window.findChild<QLineEdit *>("lineHostname");
     QVERIFY(host && host->isVisible());
     host->clear();
-    QTest::keyClicks(host, "Windows-PC");
-    QCOMPARE(Settings::value(Settings::Client::RemoteHost).toString(), QString("Windows-PC"));
+    QTest::keyClicks(host, "Workstation");
+    QCOMPARE(Settings::value(Settings::Client::RemoteHost).toString(), QString("Workstation"));
     click(window, "nav-overview");
     QCOMPARE(shell->page(), DesktopShell::Overview);
     capture(window, "client");
@@ -286,7 +294,10 @@ private:
     QVERIFY2(button && button->isVisible() && button->isEnabled(), qPrintable(name));
     QElapsedTimer timer;
     timer.start();
-    QTest::mouseClick(button, Qt::LeftButton);
+    auto position = button->rect().center();
+    if (qobject_cast<QRadioButton *>(button))
+      position.setX(button->style()->pixelMetric(QStyle::PM_ExclusiveIndicatorWidth) / 2);
+    QTest::mouseClick(button, Qt::LeftButton, Qt::NoModifier, position);
     QApplication::processEvents();
     qInfo() << "click" << name << timer.elapsed() << "ms";
   }

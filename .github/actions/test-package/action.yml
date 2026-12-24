@@ -59,8 +59,11 @@ runs:
         $core = Get-ChildItem tmp/deskflow-pkg -Recurse -File -Filter deskflow-core.exe
         Copy-Item -LiteralPath $core.FullName -Destination $tests
         Copy-Item -LiteralPath "$($core.DirectoryName)/translations" -Destination $tests -Recurse
-        & "$tests/DesktopShellTests.exe"
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $report = "$env:RUNNER_TEMP/desktop-tests.txt"
+        & "$tests/DesktopShellTests.exe" -o "$report,txt"
+        $result = $LASTEXITCODE
+        Get-Content -LiteralPath $report
+        if ($result) { exit $result }
 
     - uses: actions/upload-artifact@v7
       if: always() && runner.os == 'Windows' && github.ref == 'refs/heads/codex/windows'

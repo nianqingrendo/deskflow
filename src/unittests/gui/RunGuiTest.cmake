@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Qt on Windows can route test diagnostics to the debugger instead of the CTest output stream.
+set(executable "${CMAKE_ARGV3}")
+set(report "${executable}.txt")
+file(REMOVE "${report}")
+execute_process(COMMAND "${executable}" -o "${report},txt" RESULT_VARIABLE result TIMEOUT 120)
+if(EXISTS "${report}")
+  file(READ "${report}" output)
+  message("${output}")
+  file(REMOVE "${report}")
+else()
+  message(FATAL_ERROR "Qt Test produced no report for ${executable} (exit ${result})")
+endif()
+if(NOT result STREQUAL "0")
+  message(FATAL_ERROR "Qt Test failed for ${executable} (exit ${result})")
+endif()
