@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFileInfoList>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QPalette>
 #include <QStyleHints>
@@ -57,6 +58,9 @@ inline void updateIconTheme()
   else
     QIcon::setFallbackThemeName(themeName);
   QIcon::setFallbackSearchPaths({QStringLiteral(":/icons/%1").arg(themeName)});
+#ifdef Q_OS_WIN
+  QGuiApplication::setWindowIcon(applicationIcon());
+#endif
 }
 } // namespace deskflow::gui
 

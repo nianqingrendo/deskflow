@@ -200,6 +200,7 @@ private Q_SLOTS:
     QVERIFY(tray && !window.windowIcon().isNull());
     const auto expected = QIcon(":/desktop/icons/logo.svg").pixmap(32, 32).toImage();
     QVERIFY(!expected.isNull());
+    QCOMPARE(QApplication::windowIcon().pixmap(32, 32).toImage(), expected);
     QCOMPARE(window.windowIcon().pixmap(32, 32).toImage(), expected);
     QCOMPARE(tray->icon().pixmap(32, 32).toImage(), expected);
     verifyMenu(window);
