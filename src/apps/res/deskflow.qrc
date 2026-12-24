@@ -1,5 +1,34 @@
 <RCC>
     <qresource prefix="/">
+        <file alias="desktop/style.qss">../../lib/gui/desktop/style.qss</file>
+        <file alias="desktop/art/host.svg">../../lib/gui/desktop/art/host.svg</file>
+        <file alias="desktop/art/peer.svg">../../lib/gui/desktop/art/peer.svg</file>
+        <file alias="desktop/icons/apple.svg">../../lib/gui/desktop/icons/apple.svg</file>
+        <file alias="desktop/icons/circle.svg">../../lib/gui/desktop/icons/circle.svg</file>
+        <file alias="desktop/icons/clipboard.svg">../../lib/gui/desktop/icons/clipboard.svg</file>
+        <file alias="desktop/icons/command.svg">../../lib/gui/desktop/icons/command.svg</file>
+        <file alias="desktop/icons/disconnected.svg">../../lib/gui/desktop/icons/disconnected.svg</file>
+        <file alias="desktop/icons/edit.svg">../../lib/gui/desktop/icons/edit.svg</file>
+        <file alias="desktop/icons/image.svg">../../lib/gui/desktop/icons/image.svg</file>
+        <file alias="desktop/icons/keyboard.svg">../../lib/gui/desktop/icons/keyboard.svg</file>
+        <file alias="desktop/icons/logo.svg">../../lib/gui/desktop/icons/logo.svg</file>
+        <file alias="desktop/icons/moon.svg">../../lib/gui/desktop/icons/moon.svg</file>
+        <file alias="desktop/icons/mouse.svg">../../lib/gui/desktop/icons/mouse.svg</file>
+        <file alias="desktop/icons/move.svg">../../lib/gui/desktop/icons/move.svg</file>
+        <file alias="desktop/icons/overview.svg">../../lib/gui/desktop/icons/overview.svg</file>
+        <file alias="desktop/icons/panels.svg">../../lib/gui/desktop/icons/panels.svg</file>
+        <file alias="desktop/icons/power.svg">../../lib/gui/desktop/icons/power.svg</file>
+        <file alias="desktop/icons/retry.svg">../../lib/gui/desktop/icons/retry.svg</file>
+        <file alias="desktop/icons/right.svg">../../lib/gui/desktop/icons/right.svg</file>
+        <file alias="desktop/icons/screens.svg">../../lib/gui/desktop/icons/screens.svg</file>
+        <file alias="desktop/icons/settings.svg">../../lib/gui/desktop/icons/settings.svg</file>
+        <file alias="desktop/icons/shield.svg">../../lib/gui/desktop/icons/shield.svg</file>
+        <file alias="desktop/icons/sun.svg">../../lib/gui/desktop/icons/sun.svg</file>
+        <file alias="desktop/icons/swap.svg">../../lib/gui/desktop/icons/swap.svg</file>
+        <file alias="desktop/icons/system.svg">../../lib/gui/desktop/icons/system.svg</file>
+        <file alias="desktop/icons/tray.svg">../../lib/gui/desktop/icons/tray.svg</file>
+        <file alias="desktop/icons/update.svg">../../lib/gui/desktop/icons/update.svg</file>
+        <file alias="desktop/icons/win.svg">../../lib/gui/desktop/icons/win.svg</file>
         <file alias="update/windows">../../../deploy/windows/apply-update.ps1</file>
         <file alias="update/mac">../../../deploy/mac/apply-update.sh</file>
         <file>icons/deskflow-dark/actions/16/configure.svg</file>

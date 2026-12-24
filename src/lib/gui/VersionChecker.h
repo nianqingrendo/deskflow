@@ -24,6 +24,9 @@ class VersionChecker : public QObject
 public:
   // parent 管理检查器生命周期。以下接口不抛出业务异常。
   explicit VersionChecker(QObject *parent = nullptr);
+  enum class Phase { Idle, Checking, NoNewerVersion, Available, Downloading, Ready, Failed };
+  Phase phase() const { return m_phase; }
+  QString availableVersion() const { return m_release.version; }
 
   // 用户启用检查时发起一次请求，重复调用不会并发下载。
   void checkLatest();
@@ -37,6 +40,7 @@ public:
   void handOff() const;
 
 Q_SIGNALS:
+  void phaseChanged();
   void updateFound(const QString &version);
   void updateReady(const QString &version, const QString &path);
 
@@ -46,6 +50,7 @@ private:
   // 正式版发布信息。仅通知的平台没有下载地址。
   struct Release
   {
+    bool hasNoNewerVersion = false;
     QString version;
     QUrl url;
     QByteArray sha256;
@@ -59,6 +64,7 @@ private:
 
   // 分别启动检查和下载请求，按上限接收数据，失败时丢弃本次响应。
   void request(const QUrl &url);
+  void setPhase(Phase phase);
   bool appendData(int status, const QByteArray &data);
   void replyFinished(QNetworkReply *reply);
 
@@ -68,6 +74,7 @@ private:
 
   QNetworkAccessManager *m_network = nullptr;
   bool m_busy = false;
+  Phase m_phase = Phase::Idle;
   QByteArray m_metadata;
   Release m_release;
   std::unique_ptr<QTemporaryDir> m_directory;

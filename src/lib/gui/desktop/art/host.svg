@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="224" viewBox="0 0 400 224" preserveAspectRatio="xMidYMid slice">
+ <defs>
+  <linearGradient id="df-ice" x2="0.85" y2="1">
+   <stop offset="0%" stop-color="#90c6fa"/>
+   <stop offset="48%" stop-color="#d4eeff"/>
+   <stop offset="100%" stop-color="#68bbff"/>
+  </linearGradient>
+  <linearGradient id="df-wave" x2=".76" y2=".68">
+   <stop offset="0%" stop-color="#76eeff"/>
+   <stop offset="18%" stop-color="#32b4ff"/>
+   <stop offset="47%" stop-color="#0067ff"/>
+   <stop offset="76%" stop-color="#0022bf"/>
+   <stop offset="100%" stop-color="#001268"/>
+  </linearGradient>
+  <linearGradient id="df-waveB" x1=".3" x2=".78" y2=".74">
+   <stop offset="0%" stop-color="#0092fc"/>
+   <stop offset="24%" stop-color="#0266f2"/>
+   <stop offset="56%" stop-color="#0024bd"/>
+   <stop offset="91%" stop-color="#001878"/>
+   <stop offset="100%" stop-color="#041450"/>
+  </linearGradient>
+  <linearGradient id="df-fold" x1=".3" y1="1" x2=".68" y2=".08">
+   <stop offset="0%" stop-color="#001d9d"/>
+   <stop offset="26%" stop-color="#0042ea"/>
+   <stop offset="56%" stop-color="#038eff"/>
+   <stop offset="82%" stop-color="#40cfff"/>
+   <stop offset="100%" stop-color="#91f1ff"/>
+  </linearGradient>
+  <linearGradient id="df-ribbon" x1=".3" y1="1" x2=".75" y2=".3">
+   <stop offset="0%" stop-color="#001398"/>
+   <stop offset="42%" stop-color="#005bff"/>
+   <stop offset="83%" stop-color="#02b2ff"/>
+   <stop offset="100%" stop-color="#8ee7ff"/>
+  </linearGradient>
+  <radialGradient id="df-turn" cx=".7" cy=".38" r=".7">
+   <stop offset="0%" stop-color="#6dfbff"/>
+   <stop offset="25%" stop-color="#0587ff"/>
+   <stop offset="53%" stop-color="#0043ef"/>
+   <stop offset="92%" stop-color="#001375"/>
+  </radialGradient>
+ </defs>
+ <rect width="400" height="224" fill="url(#df-ice)"/>
+ <path fill="url(#df-waveB)" d="M43 224Q65 172 112 130T246 49C298 7 334 9 348 47S300 112 356 138Q408 165 395 224Z"/>
+ <path fill="url(#df-wave)" d="M76 204C15 152 101 134 117 87S140 24 206 46S302 22 309 33S185 175 76 204"/>
+ <path fill="url(#df-waveB)" d="M88 202C67 164 134 151 142 97S134 38 194 57S268 56 275 77L224 155Z"/>
+ <path fill="url(#df-fold)" d="M5 232C-4 184 59 195 126 142S174 53 147 44C220 35 227 133 132 179Q96 200 5 232Z"/>
+ <path fill="url(#df-wave)" d="M30 226C88 169 177 176 190 76Q185 150 128 183Q218 169 233 82C252 1 352 3 352 54C335 33 302 66 315 105C345 172 280 220 230 241Z"/>
+ <path fill="url(#df-waveB)" d="M84 225C129 186 198 185 231 118S279 18 319 24C245 26 318 157 212 187Z"/>
+ <path fill="url(#df-turn)" d="M119 235C180 185 248 192 281 117S336 32 372 55C411 88 303 116 346 151L318 212Z"/>
+ <path fill="url(#df-waveB)" d="M200 217C301 181 264 67 358 62C314 70 353 125 305 169S246 192 200 217"/>
+ <path fill="url(#df-ribbon)" d="M-5 211C31 156 116 201 184 148C106 213 74 177 18 214C69 189 102 246 252 177C153 237 149 213 121 233H-5Z"/>
+ <path fill="url(#df-fold)" d="M104 225C157 201 292 219 311 121C315 82 364 65 376 88C318 81 358 159 394 173Q430 198 410 240Z"/>
+ <path fill="url(#df-wave)" d="M163 233Q329 195 327 125C321 178 394 135 428 205V228Z"/>
+ <path fill="url(#df-waveB)" d="M221 230Q329 181 332 146Q364 181 400 167V232Z"/>
+ <path fill="url(#df-fold)" d="M282 236C323 175 371 205 413 148V233Z"/>
+ <path fill="none" stroke="#9cf1ff" opacity=".8" stroke-width="1.4" d="M78 223C136 212 273 234 310 130M48 211C93 181 207 210 231 83M192 217C291 181 271 58 356 62"/>
+</svg>

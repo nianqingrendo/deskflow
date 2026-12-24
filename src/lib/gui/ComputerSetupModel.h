@@ -25,6 +25,8 @@ class ComputerSetupModel : public QAbstractTableModel
   friend class ServerConfigDialog;
 
 public:
+  enum Role { IsServerRole = Qt::UserRole + 1 };
+
   ComputerSetupModel(ComputerList &computers, int numColumns, int numRows);
 
   static const QString &mimeType()
@@ -40,19 +42,21 @@ public:
   {
     return m_NumColumns;
   }
-  int rowCount(const QModelIndex &) const override
+  int rowCount(const QModelIndex &parent) const override
   {
-    return rowCount();
+    return parent.isValid() ? 0 : rowCount();
   }
-  int columnCount(const QModelIndex &) const override
+  int columnCount(const QModelIndex &parent) const override
   {
-    return columnCount();
+    return parent.isValid() ? 0 : columnCount();
   }
   Qt::DropActions supportedDropActions() const override;
   Qt::ItemFlags flags(const QModelIndex &index) const override;
   QStringList mimeTypes() const override;
   QMimeData *mimeData(const QModelIndexList &indexes) const override;
   bool isFull() const;
+  bool moveComputer(const QModelIndex &from, const QModelIndex &to);
+  bool removeComputer(const QModelIndex &index);
 
 Q_SIGNALS:
   void computersChanged();
@@ -76,9 +80,12 @@ protected:
   {
     return m_computers[row * m_NumColumns + column];
   }
-  void addComputer(const Computer &newComputer);
+  QModelIndex addComputer(const Computer &newComputer);
 
 private:
+  bool isCell(const QModelIndex &index) const;
+  void ensureCellCount();
+  void notifyCellChanged(const QModelIndex &index);
   static constexpr int kMaxGridSize = 100;
 
   ComputerList &m_computers;

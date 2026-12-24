@@ -72,6 +72,7 @@ public:
   };
   struct Gui
   {
+    inline static const auto DesktopTheme = QStringLiteral("gui/desktopTheme");
     inline static const auto Autohide = QStringLiteral("gui/autoHide");
     inline static const auto AutoStartCore = QStringLiteral("gui/startCoreWithGui");
     inline static const auto AutoUpdateCheck = QStringLiteral("gui/enableUpdateCheck");
@@ -315,6 +316,7 @@ private:
     , Log::Level
     , Log::ToFile
     , Log::GuiDebug
+    , Gui::DesktopTheme
     , Gui::Autohide
     , Gui::AutoStartCore
     , Gui::AutoUpdateCheck

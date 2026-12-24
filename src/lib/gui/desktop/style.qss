@@ -1,0 +1,50 @@
+QWidget#deskflowDesktop, QWidget#desktopContent { background: @base; color: @ink; }
+QFrame[df="side"] { background: @side; border-right: 1px solid @line; }
+QFrame[df="group"] { background: @base; border: 1px solid @line; border-radius: 14px; }
+QFrame[df="plate"] { background: @plate; border: 1px solid @line; border-radius: 14px; }
+QFrame[df="rule"] { background: @line; border: none; }
+QFrame[df="themes"] { background: @dim; border-radius: 8px; }
+QScrollArea#desktopScroll { border: none; background: @base; }
+QLabel[df="brand"] { font-size: 21px; font-weight: 700; color: @ink; }
+QLabel[df="title"] { font-size: 24px; font-weight: 700; color: @ink; }
+QLabel[df="heading"] { font-size: 16px; font-weight: 600; color: @ink; }
+QLabel[df="label"] { font-size: 14px; font-weight: 600; color: @ink; }
+QLabel[df="secondary"] { font-size: 13px; color: @muted; }
+QLabel[df="violet"], QLabel[df="blue"], QLabel[df="teal"] { border-radius: 9px; }
+QLabel[df="violet"] { background: qlineargradient(x1:0,y1:0,x2:0.4,y2:1,stop:0 #b79bfe,stop:1 #7856ef); }
+QLabel[df="blue"] { background: qlineargradient(x1:0,y1:0,x2:0.4,y2:1,stop:0 #5bafff,stop:1 #1274f6); }
+QLabel[df="teal"] { background: qlineargradient(x1:0,y1:0,x2:0.4,y2:1,stop:0 #28d3af,stop:1 #09a689); }
+QLabel[df="status"] { padding: 4px 10px; color: @muted; background: @side; border-radius: 12px; font-size: 12px; }
+QLabel[df="status"][online="true"] { color: @green; background: @success; }
+QPushButton[df="nav"], QPushButton[df="theme"], QPushButton[df="icon"], QPushButton[df="link"] {
+  border: 1px solid transparent; border-radius: 7px; padding: 0; background: transparent; color: @muted;
+}
+QPushButton[df="nav"] { text-align: left; padding: 0 12px; font-size: 14px; font-weight: 500; }
+QPushButton[df="nav"]:hover, QPushButton[df="icon"]:hover, QPushButton[df="theme"]:hover { background: @dim; }
+QPushButton[df="nav"]:checked { color: @accent; background: @active; font-weight: 600; }
+QPushButton[df="theme"]:checked { background: @selected; border-radius: 6px; }
+QPushButton[df="button"], QPushButton[df="primary"] {
+  padding: 7px 13px; border: 1px solid @line; border-radius: 8px; background: @base;
+  color: @ink; font-size: 13px; font-weight: 500;
+}
+QPushButton[df="button"]:hover { background: @hover; }
+QPushButton[df="primary"] { color: white; background: #0876ed; border-color: #0876ed; }
+QPushButton[df="primary"]:hover { background: #0064ce; }
+QPushButton[df="link"] { color: @accent; padding: 6px; font-size: 13px; }
+QPushButton[df="link"]:hover { background: @hover; }
+QPushButton[df]:focus { border: 1px solid @accent; }
+QPushButton[df]:pressed { background: @active; color: @accent; }
+QPushButton[df]:disabled { background: @side; border-color: @line; color: @muted; }
+QPushButton[df="link"]:disabled { background: transparent; border-color: transparent; }
+QTableView#computerSetupView { selection-background-color: transparent; outline: 0; }
+QToolButton[df="arrow"] { border: 1px solid @line; border-radius: 6px; background: @base; padding: 4px; }
+QToolButton[df="arrow"]:hover { background: @hover; }
+QToolButton[df="arrow"]:pressed { background: @active; }
+QToolButton[df="arrow"]:focus { border-color: @accent; }
+QPlainTextEdit, QLineEdit, QComboBox {
+  background: @base; color: @ink; border: 1px solid @line; border-radius: 7px; padding: 6px 9px;
+}
+QComboBox { padding-right: 24px; }
+QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus { border-color: @accent; }
+QComboBox:disabled, QLineEdit:disabled { background: @side; color: @muted; }
+QGroupBox#groupBox { border: 0; margin: 0; padding: 0; }

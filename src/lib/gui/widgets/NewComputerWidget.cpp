@@ -9,18 +9,31 @@
 #include "NewComputerWidget.h"
 #include "ComputerSetupModel.h"
 
+#include <QApplication>
 #include <QDrag>
-#include <QLabel>
 #include <QMimeData>
 #include <QMouseEvent>
 
-NewComputerWidget::NewComputerWidget(QWidget *parent) : QLabel(parent)
+NewComputerWidget::NewComputerWidget(QWidget *parent) : QPushButton(parent)
 {
-  // do nothing
+  setAutoDefault(false);
 }
 
-void NewComputerWidget::mousePressEvent(QMouseEvent *)
+void NewComputerWidget::mousePressEvent(QMouseEvent *event)
 {
+  m_dragStart = event->pos();
+  QPushButton::mousePressEvent(event);
+}
+
+void NewComputerWidget::mouseMoveEvent(QMouseEvent *event)
+{
+  if (!isDown() || !(event->buttons() & Qt::LeftButton) ||
+      (m_dragStart - event->pos()).manhattanLength() < QApplication::startDragDistance()) {
+    QPushButton::mouseMoveEvent(event);
+    return;
+  }
+  setDown(false);
+
   //: Used as the hostname. Translation may not contain spaces
   Computer newComputer(tr("Unnamed"));
 
@@ -33,7 +46,7 @@ void NewComputerWidget::mousePressEvent(QMouseEvent *)
 
   auto *pDrag = new QDrag(this);
   pDrag->setMimeData(pMimeData);
-  pDrag->setPixmap(pixmap());
-  pDrag->setHotSpot(QPoint(width() / 2, height() / 2));
+  pDrag->setPixmap(newComputer.pixmap());
+  pDrag->setHotSpot(QRect(QPoint(), newComputer.pixmap().deviceIndependentSize().toSize()).center());
   pDrag->exec(Qt::CopyAction, Qt::CopyAction);
 }

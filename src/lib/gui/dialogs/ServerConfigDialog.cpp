@@ -16,6 +16,7 @@
 #include "dialogs/ActionDialog.h"
 #include "dialogs/ComputerSettingsDialog.h"
 #include "dialogs/HotkeyDialog.h"
+#include "gui/desktop/DesktopUi.h"
 #include "gui/widgets/SettingsDialogButtonBox.h"
 
 #include <QFileDialog>
@@ -39,11 +40,9 @@ ServerConfigDialog::ServerConfigDialog(QWidget *parent, ServerConfig &config)
   ui->tabWidget->setCurrentIndex(0);
   layout()->addWidget(m_buttonBox);
 
+  setupComputerControls();
   loadFromConfig();
 
-  ui->lblRemoveComputer->setPixmap(QIcon::fromTheme("user-trash").pixmap(QSize(64, 64)));
-  ui->lblNewComputer->setEnabled(!model().isFull());
-  ui->lblNewComputer->setPixmap(QIcon::fromTheme("video-display").pixmap(QSize(64, 64)));
   ui->btnBrowseConfigFile->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::DocumentOpen));
 
   if (!deskflow::platform::isWindows())
@@ -347,13 +346,78 @@ void ServerConfigDialog::toggleWin32Foreground(bool enabled)
 
 void ServerConfigDialog::addClient()
 {
+  const auto current = ui->computerSetupView->currentIndex();
+  if (current.isValid() && !current.data().isValid()) {
+    ui->computerSetupView->editCurrent();
+    return;
+  }
   addComputer("", false);
 }
 
-void ServerConfigDialog::onComputerRemoved()
+void ServerConfigDialog::setupComputerControls()
 {
-  ui->lblNewComputer->setEnabled(true);
-  setButtonBoxEnabledButtons();
+  using DesktopUi::text;
+  auto *view = ui->computerSetupView;
+  view->setModel(&m_computerSetupModel);
+  ui->lblComputerCount->setProperty("df", "heading");
+  ui->lblPlacement->setProperty("df", "secondary");
+  ui->btnNewComputer->setProperty("df", "button");
+  ui->btnEditComputer->setProperty("df", "button");
+  ui->btnRemoveComputer->setProperty("df", "button");
+  DesktopUi::applyStyle(ui->tabComputers, Settings::value(Settings::Gui::DesktopTheme).toInt());
+  ui->btnNewComputer->setText(text("Add computer", "添加设备"));
+  ui->btnNewComputer->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::ListAdd));
+  ui->btnNewComputer->setToolTip(text("Click to add or drag to an empty cell", "点击添加，或拖到画布上的空位"));
+  ui->btnEditComputer->setText(text("Edit", "编辑"));
+  ui->btnEditComputer->setIcon(DesktopUi::icon("edit", ui->tabComputers->palette().buttonText().color()));
+  ui->btnEditComputer->setToolTip(text("Edit the selected computer", "编辑所选设备"));
+  ui->btnRemoveComputer->setText(text("Remove", "移除"));
+  ui->btnRemoveComputer->setIcon(QIcon::fromTheme("user-trash"));
+  ui->btnRemoveComputer->setToolTip(
+      text("Remove the selection or drop a client here", "点击移除所选设备，或拖到这里移除")
+  );
+
+  const auto configureMove = [view](QToolButton *button, const QString &label) {
+    button->setProperty("df", "arrow");
+    button->setIconSize({13, 13});
+    button->setMinimumSize(34, 28);
+    button->setAccessibleName(label);
+    button->setToolTip(label);
+    connect(button, &QToolButton::clicked, view, [view, button] { view->moveCurrent(button->arrowType()); });
+  };
+  configureMove(ui->btnMoveLeft, text("Move left", "向左移动"));
+  configureMove(ui->btnMoveRight, text("Move right", "向右移动"));
+  configureMove(ui->btnMoveUp, text("Move up", "向上移动"));
+  configureMove(ui->btnMoveDown, text("Move down", "向下移动"));
+
+  connect(ui->btnNewComputer, &QPushButton::clicked, this, qOverload<>(&ServerConfigDialog::addClient));
+  connect(ui->btnEditComputer, &QPushButton::clicked, view, &ComputerSetupView::editCurrent);
+  connect(ui->btnRemoveComputer, &QPushButton::clicked, view, &ComputerSetupView::removeCurrent);
+  connect(
+      view->selectionModel(), &QItemSelectionModel::currentChanged, this, &ServerConfigDialog::refreshComputerControls
+  );
+  connect(&model(), &ComputerSetupModel::computersChanged, this, &ServerConfigDialog::refreshComputerControls);
+}
+
+void ServerConfigDialog::refreshComputerControls() const
+{
+  using DesktopUi::text;
+  const auto *view = ui->computerSetupView;
+  const auto current = view->currentIndex();
+  const bool hasComputer = current.data().isValid();
+  const auto capacity = m_computerSetupModel.rowCount() * m_computerSetupModel.columnCount();
+  const auto count = m_serverConfig.numComputers();
+  ui->lblComputerCount->setText(text("%1 / %2 computers", "%1 / %2 台设备").arg(count).arg(capacity));
+  ui->btnNewComputer->setEnabled(count < capacity);
+  ui->btnEditComputer->setEnabled(hasComputer);
+  ui->btnRemoveComputer->setEnabled(hasComputer && !current.data(ComputerSetupModel::IsServerRole).toBool());
+  for (auto *button : {ui->btnMoveLeft, ui->btnMoveRight, ui->btnMoveUp, ui->btnMoveDown})
+    button->setEnabled(view->canMove(button->arrowType()));
+  ui->lblPlacement->setText(
+      hasComputer ? text("Drag or use Shift + arrows to move or swap. Place screens next to each other.",
+                         "拖动或按 Shift + 方向键移动、交换位置。屏幕需上下或左右相邻才能切换。")
+                  : text("Double-click an empty cell or press Enter to add a computer.", "双击空位或按回车添加设备。")
+  );
 }
 
 void ServerConfigDialog::toggleExternalConfig(bool checked)
@@ -408,33 +472,51 @@ void ServerConfigDialog::loadFromConfig()
   for (const Hotkey &hotkey : std::as_const(serverConfig().hotkeys()))
     ui->listHotkeys->addItem(hotkey.text());
 
-  ui->computerSetupView->setModel(&m_computerSetupModel);
-
-  auto &computers = serverConfig().computers();
-  auto server = std::ranges::find_if(computers, [this](const Computer &computer) {
-    return (computer.name() == serverConfig().getServerName());
-  });
-
-  if (server == computers.end()) {
-    Computer serverComputer(serverConfig().getServerName());
-    serverComputer.markAsServer();
-    model().computer(m_columns / 2, m_rows / 2) = serverComputer;
-  } else {
-    server->markAsServer();
-  }
+  selectServer();
   updateControls();
+}
+
+void ServerConfigDialog::selectComputer(const QString &name)
+{
+  if (name.isEmpty())
+    return;
+  const auto &computers = std::as_const(serverConfig()).computers();
+  const auto match = std::ranges::find_if(computers, [&name](const Computer &item) { return item.name() == name; });
+  if (match == computers.end())
+    return;
+  const auto offset = match - computers.begin();
+  const int columns = model().columnCount();
+  ui->computerSetupView->setCurrentIndex(model().index(offset / columns, offset % columns));
+}
+
+void ServerConfigDialog::selectServer()
+{
+  auto &computers = serverConfig().computers();
+  const auto serverName = serverConfig().getServerName();
+  auto server = std::ranges::find_if(computers, [&](const Computer &item) { return item.name() == serverName; });
+  const int columns = model().columnCount();
+  if (server == computers.end()) {
+    const int center = (model().rowCount() / 2) * columns + columns / 2;
+    server = computers[center].isNull() ? computers.begin() + center
+                                       : std::ranges::find_if(computers, &Computer::isNull);
+    if (server != computers.end())
+      *server = Computer(serverName);
+  }
+  if (server != computers.end()) {
+    server->markAsServer();
+    selectComputer(serverName);
+  }
+  refreshComputerControls();
 }
 
 void ServerConfigDialog::resetFromSettings()
 {
   m_serverConfig = m_originalServerConfig;
+  model().ensureCellCount();
   m_serverConfig.setConfigFile(m_originalServerConfigUsesExternalFile);
   m_serverConfig.setUseExternalConfig(m_originalServerConfigIsExternal);
+  ui->computerSetupView->reset();
   loadFromConfig();
-  if (ui->tabWidget->currentWidget() == ui->tabComputers) {
-    ui->computerSetupView->reset();
-    ui->computerSetupView->update();
-  }
 }
 
 void ServerConfigDialog::refreshControls()
@@ -468,7 +550,6 @@ void ServerConfigDialog::initConnections() const
   connect(m_buttonBox, &SettingsDialogButtonBox::reset, this, &ServerConfigDialog::resetFromSettings);
   connect(m_buttonBox, &SettingsDialogButtonBox::restoreDefault, this, &ServerConfigDialog::restoreFromDefaults);
   connect(ui->tabWidget, &QTabWidget::currentChanged, this, &ServerConfigDialog::setButtonBoxEnabledButtons);
-  connect(ui->lblRemoveComputer, &RemoveComputerWidget::computerRemoved, this, &ServerConfigDialog::onComputerRemoved);
   connect(ui->btnNewHotkey, &QPushButton::clicked, this, &ServerConfigDialog::addHotkey);
   connect(ui->btnEditHotkey, &QPushButton::clicked, this, &ServerConfigDialog::editHotkey);
   connect(ui->btnRemoveHotkey, &QPushButton::clicked, this, &ServerConfigDialog::removeHotkey);
@@ -575,17 +656,19 @@ void ServerConfigDialog::setServerConfig()
 
 bool ServerConfigDialog::addComputer(const QString &clientName, bool doSilent)
 {
-  bool isAccepted = false;
+  if (model().isFull())
+    return false;
+
   Computer newComputer(clientName);
-
-  if (ComputerSettingsDialog dlg(this, &newComputer, &model().m_computers);
-      doSilent || dlg.exec() == QDialog::Accepted) {
-    model().addComputer(newComputer);
-    isAccepted = true;
+  if (!doSilent) {
+    ComputerSettingsDialog dialog(this, &newComputer, &model().m_computers);
+    if (dialog.exec() != QDialog::Accepted)
+      return false;
   }
-
-  ui->lblNewComputer->setEnabled(!model().isFull());
-  return isAccepted;
+  const auto added = model().addComputer(newComputer);
+  if (added.isValid())
+    ui->computerSetupView->setCurrentIndex(added);
+  return added.isValid();
 }
 
 bool ServerConfigDialog::isGeneralConfigModified() const

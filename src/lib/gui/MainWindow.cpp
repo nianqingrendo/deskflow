@@ -11,6 +11,7 @@
 #include "ui_MainWindow.h"
 
 #include "Diagnostic.h"
+#include "desktop/DesktopShell.h"
 #include "SharedFolder.h"
 #include "StyleUtils.h"
 
@@ -100,47 +101,7 @@ MainWindow::MainWindow()
 
   addDockWidget(Qt::BottomDockWidgetArea, m_logDock);
 
-  // Setup Actions
-  m_actionAbout->setMenuRole(QAction::AboutRole);
-  m_actionAbout->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::HelpAbout));
-
-  m_actionMinimize->setIcon(QIcon::fromTheme(QStringLiteral("window-minimize-pip")));
-  m_actionRestore->setIcon(QIcon::fromTheme(QStringLiteral("window-restore-pip")));
-
-  if (!deskflow::platform::isWindows()) {
-    m_actionQuit->setShortcut(QKeySequence::Quit);
-    m_actionTrayQuit->setShortcut(QKeySequence::Quit);
-  }
-
-  m_actionQuit->setIcon(QIcon::fromTheme("application-exit"));
-  m_actionQuit->setMenuRole(QAction::QuitRole);
-
-  m_actionTrayQuit->setIcon(QIcon::fromTheme("application-exit"));
-  m_actionTrayQuit->setMenuRole(QAction::NoRole);
-
-  m_actionSettings->setIcon(QIcon::fromTheme(QStringLiteral("configure")));
-  m_actionSettings->setMenuRole(QAction::PreferencesRole);
-  m_actionSettings->setShortcut(QKeySequence::Preferences);
-
-  m_actionStartCore->setIcon(QIcon::fromTheme(QStringLiteral("system-run")));
-  m_actionStartCore->setMenuRole(QAction::NoRole);
-
-  m_actionRestartCore->setVisible(false);
-  m_actionRestartCore->setIcon(QIcon::fromTheme(QStringLiteral("view-refresh")));
-  m_actionRestartCore->setMenuRole(QAction::NoRole);
-
-  m_actionStopCore->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::ProcessStop));
-  m_actionStopCore->setMenuRole(QAction::NoRole);
-
-  m_actionShowHelp->setIcon(QIcon::fromTheme(QStringLiteral("question")));
-  m_actionShowHelp->setMenuRole(QAction::NoRole);
-  m_actionShowHelp->setShortcut(QKeySequence::HelpContents);
-
-  // Setup the Instance Checking
-  // In case of a previous crash remove first
-  QLocalServer::removeServer(m_guiSocketName);
-  m_guiDupeChecker->listen(m_guiSocketName);
-
+  setupActions();
   createMenuBar();
   setupControls();
   updateText();
@@ -169,7 +130,9 @@ MainWindow::MainWindow()
 
   applyConfig();
   m_statusBar->setSecurityIcon(TlsUtility::isEnabled());
+  setupDesktop();
   restoreWindow();
+  connect(&m_versionChecker, &VersionChecker::phaseChanged, this, &MainWindow::updateDesktopStatus);
 
 #ifdef Q_OS_MACOS
   // Route native quits (Cmd+Q / Apple menu Quit / Dock "Quit") to the usual close-to-tray decision instead.
@@ -240,25 +203,42 @@ MainWindow::~MainWindow()
     installOnExit(m_versionChecker);
 }
 
-void MainWindow::restoreWindow()
+void MainWindow::setupActions()
 {
-  auto windowGeometry = Settings::value(Settings::Gui::WindowGeometry).toRect();
-  const auto totalGeometry = QGuiApplication::primaryScreen()->availableGeometry();
-  if (!windowGeometry.isValid()) {
-    adjustSize();
-    windowGeometry = geometry();
-  } else {
-    setGeometry(windowGeometry);
-  }
-  m_expandedSize = geometry().size();
+  m_actionAbout->setMenuRole(QAction::AboutRole);
+  m_actionAbout->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::HelpAbout));
 
-  if (!totalGeometry.contains(windowGeometry)) {
-    QRect screenGeometry = QGuiApplication::primaryScreen()->geometry();
-    move(screenGeometry.center() - rect().center());
+  m_actionMinimize->setIcon(QIcon::fromTheme(QStringLiteral("window-minimize-pip")));
+  m_actionRestore->setIcon(QIcon::fromTheme(QStringLiteral("window-restore-pip")));
+
+  if (!deskflow::platform::isWindows()) {
+    m_actionQuit->setShortcut(QKeySequence::Quit);
+    m_actionTrayQuit->setShortcut(QKeySequence::Quit);
   }
 
-  if (!Settings::value(Settings::Gui::LogExpanded).toBool())
-    setFixedSize(size());
+  m_actionQuit->setIcon(QIcon::fromTheme("application-exit"));
+  m_actionQuit->setMenuRole(QAction::QuitRole);
+
+  m_actionTrayQuit->setIcon(QIcon::fromTheme("application-exit"));
+  m_actionTrayQuit->setMenuRole(QAction::NoRole);
+
+  m_actionSettings->setIcon(QIcon::fromTheme(QStringLiteral("configure")));
+  m_actionSettings->setMenuRole(QAction::PreferencesRole);
+  m_actionSettings->setShortcut(QKeySequence::Preferences);
+
+  m_actionStartCore->setIcon(QIcon::fromTheme(QStringLiteral("system-run")));
+  m_actionStartCore->setMenuRole(QAction::NoRole);
+
+  m_actionRestartCore->setVisible(false);
+  m_actionRestartCore->setIcon(QIcon::fromTheme(QStringLiteral("view-refresh")));
+  m_actionRestartCore->setMenuRole(QAction::NoRole);
+
+  m_actionStopCore->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::ProcessStop));
+  m_actionStopCore->setMenuRole(QAction::NoRole);
+
+  m_actionShowHelp->setIcon(QIcon::fromTheme(QStringLiteral("question")));
+  m_actionShowHelp->setMenuRole(QAction::NoRole);
+  m_actionShowHelp->setShortcut(QKeySequence::HelpContents);
 }
 
 void MainWindow::setupControls()
@@ -367,16 +347,7 @@ void MainWindow::connectSlots()
   connect(m_logDock->toggleViewAction(), &QAction::toggled, this, &MainWindow::toggleLogVisible);
 
   connect(m_statusBar, &StatusBar::requestShowMyFingerprints, this, &MainWindow::showMyFingerprint);
-  connect(m_statusBar, &StatusBar::requestUpdateVersion, this, &MainWindow::openGetNewVersionUrl);
-  connect(&m_versionChecker, &VersionChecker::updateFound, m_statusBar, &StatusBar::updateFound);
-  connect(&m_versionChecker, &VersionChecker::updateReady, this, [this](const QString &version, const QString &) {
-    m_trayIcon->showMessage(kAppName, tr("自维护版 %1 已下载并通过校验，将在退出时尝试安装。").arg(version));
-  });
-  auto *updateTimer = new QTimer(this);
-  connect(updateTimer, &QTimer::timeout, &m_versionChecker, &VersionChecker::checkLatest);
-  constexpr auto kCheckInterval = std::chrono::hours(24);
-  updateTimer->start(kCheckInterval);
-
+  connectUpdateActions();
   connect(m_guiDupeChecker, &QLocalServer::newConnection, this, &MainWindow::showAndActivate);
 
   connect(ui->btnEditName, &QPushButton::clicked, this, &MainWindow::showHostNameEditor);
@@ -386,35 +357,17 @@ void MainWindow::connectSlots()
   connect(m_networkMonitor, &NetworkMonitor::ipAddressesChanged, this, &MainWindow::updateIpLabel);
 }
 
-void MainWindow::toggleLogVisible(bool visible)
+void MainWindow::connectUpdateActions()
 {
-  // When the main window is hidden e.g. close to tray / minimized), this also triggers the log visibility toggle,
-  // but we don't want to hide the log in this case since we would need to un-hide it when the window is shown again.
-  if (!isVisible() || isMinimized()) {
-    qDebug() << "not toggling log, window not visible";
-    return;
-  }
-
-  setFixedSize(16777215, 16777215);
-  Settings::setValue(Settings::Gui::LogExpanded, visible);
-  if (visible) {
-    if (m_logDock->isFloating()) {
-      adjustSize();
-      setFixedSize(size());
-    } else {
-      QTimer::singleShot(15, this, [&] { resize(m_expandedSize); });
-    }
-  } else {
-    if (!m_logDock->isFloating()) {
-      m_expandedSize = geometry().size();
-    }
-    m_logDock->hide();
-    if (!m_logDock->isFloating()) {
-      adjustSize();
-    }
-    setFixedSize(size());
-  }
-  Settings::setValue(Settings::Gui::WindowGeometry, geometry());
+  connect(m_statusBar, &StatusBar::requestUpdateVersion, this, &MainWindow::openGetNewVersionUrl);
+  connect(&m_versionChecker, &VersionChecker::updateFound, m_statusBar, &StatusBar::updateFound);
+  connect(&m_versionChecker, &VersionChecker::updateReady, this, [this](const QString &version, const QString &) {
+    m_trayIcon->showMessage(kAppName, tr("自维护版 %1 已下载并通过校验。请从托盘选择“退出”安装，完成后重新打开 Deskflow。").arg(version));
+  });
+  auto *updateTimer = new QTimer(this);
+  connect(updateTimer, &QTimer::timeout, &m_versionChecker, &VersionChecker::checkLatest);
+  constexpr auto kCheckInterval = std::chrono::hours(24);
+  updateTimer->start(kCheckInterval);
 }
 
 void MainWindow::settingsChanged(const QString &key)
@@ -592,6 +545,7 @@ void MainWindow::coreModeToggled(bool checked)
   Settings::save();
 
   updateModeControls();
+  syncDesktop();
 }
 
 void MainWindow::updateModeControls()
@@ -684,9 +638,11 @@ void MainWindow::serverConnectionConfigureClient(const QString &clientName)
   m_serverConfigDialogVisible = true;
   ServerConfigDialog dialog(this, m_serverConfig);
   if (dialog.addClient(clientName) && dialog.exec() == QDialog::Accepted) {
+    Settings::save();
     m_coreProcess.restart();
   }
   m_serverConfigDialogVisible = false;
+  syncDesktop();
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -695,6 +651,12 @@ void MainWindow::serverConnectionConfigureClient(const QString &clientName)
 
 void MainWindow::open()
 {
+  // Setup the Instance Checking
+  // In case of a previous crash remove first
+  QLocalServer::removeServer(m_guiSocketName);
+  m_guiDupeChecker->listen(m_guiSocketName);
+
+  m_trayIcon->show();
   if (!Settings::value(Settings::Gui::Autohide).toBool())
     showAndActivate();
   else if (deskflow::platform::isMac())
@@ -836,7 +798,6 @@ void MainWindow::setupTrayIcon()
   m_trayIcon->setContextMenu(trayMenu);
 
   setTrayIcon();
-  m_trayIcon->show();
 }
 
 void MainWindow::applyConfig()
@@ -1086,6 +1047,7 @@ void MainWindow::updateStatus()
     ui->btnEditName->setVisible(process == Stopped);
   }
   m_statusBar->setStatus(connection, process, isServer);
+  syncDesktop();
 }
 
 void MainWindow::coreProcessStateChanged(ProcessState state)
@@ -1165,6 +1127,8 @@ void MainWindow::changeEvent(QEvent *e)
   QMainWindow::changeEvent(e);
   if (e->type() == QEvent::PaletteChange) {
     updateIconTheme();
+    if (m_desktop)
+      m_desktop->refreshStyle();
     setWindowIcon(QIcon::fromTheme(kRevFqdnName));
     setTrayIcon();
   } else if (e->type() == QEvent::LanguageChange) {
@@ -1172,8 +1136,10 @@ void MainWindow::changeEvent(QEvent *e)
     updateModeControlLabels();
     updateNetworkInfo();
     updateStatus();
-    serverClientsChanged({});
+    serverClientsChanged(m_connectedClients);
     updateText();
+    if (m_desktop)
+      setupDesktop();
   }
 }
 
@@ -1226,26 +1192,33 @@ void MainWindow::updateText()
   }
 }
 
-void MainWindow::showConfigureServer(const QString &message)
+void MainWindow::showConfigureServer(const QString &message, const QString &selectedComputer)
 {
   ServerConfigDialog dialog(this, serverConfig());
+  dialog.selectComputer(selectedComputer);
   dialog.message(message);
-  if ((dialog.exec() == QDialog::Accepted) && m_coreProcess.isStarted()) {
+  if (dialog.exec() != QDialog::Accepted)
+    return;
+  Settings::save();
+  syncDesktop();
+  if (m_coreProcess.isStarted())
     m_coreProcess.restart();
-  }
 }
 
 void MainWindow::showConfigureClient()
 {
   ClientConfigDialog dialog(this);
-  if ((dialog.exec() == QDialog::Accepted) && m_coreProcess.isStarted()) {
+  if (dialog.exec() != QDialog::Accepted)
+    return;
+  syncDesktop();
+  if (m_coreProcess.isStarted())
     m_coreProcess.restart();
-  }
 }
 
 void MainWindow::secureSocket(bool secureSocket)
 {
   m_secureSocket = secureSocket;
+  syncDesktop();
   updateSecurityIcon(m_statusBar->securityIconVisible());
 }
 
@@ -1255,6 +1228,7 @@ void MainWindow::updateComputerName()
   ui->lblComputerName->setText(computerName);
   ui->lineEditName->setText(computerName);
   m_serverConfig.updateServerName();
+  syncDesktop();
 }
 
 void MainWindow::showAndActivate()
@@ -1350,6 +1324,8 @@ void MainWindow::serverClientsChanged(const QStringList &clients)
   if (m_coreProcess.mode() != CoreMode::Server || !m_coreProcess.isStarted())
     return;
   m_statusBar->setServerClients(clients);
+  m_connectedClients = clients;
+  syncDesktop();
 }
 
 void MainWindow::daemonIpcClientConnectionFailed()
@@ -1377,6 +1353,7 @@ void MainWindow::remoteHostChanged(const QString &newRemoteHost)
   } else {
     Settings::setValue(Settings::Client::RemoteHost, newRemoteHost);
   }
+  syncDesktop();
 }
 
 void MainWindow::updateIpLabel(const QStringList &addresses)
