@@ -21,6 +21,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -53,6 +54,8 @@ private Q_SLOTS:
     QVERIFY(GuiTestSettings::initialize(*this, m_workspace));
 #ifdef Q_OS_WIN
     QApplication::setStyle("fusion");
+    QVERIFY2(!QFontDatabase::families().isEmpty(), "Windows desktop tests require installed fonts");
+    qInfo() << "Desktop renderer" << QApplication::platformName() << QFontInfo(QApplication::font()).family();
 #endif
     const auto captures = qEnvironmentVariable("DESKFLOW_UI_CAPTURES");
     if (!captures.isEmpty())
@@ -143,18 +146,21 @@ private Q_SLOTS:
     window.resize(window.minimumSize());
     window.show();
     const QStringList pages = {"overview", "screens", "keyboard", "clipboard", "settings", "update"};
+    QStringList overflow;
     for (auto &name : pages) {
       click(window, "nav-" + name);
       auto scroll = window.findChild<QScrollArea *>("desktopScroll");
       QVERIFY(scroll);
-      QTRY_COMPARE_WITH_TIMEOUT(scroll->horizontalScrollBar()->maximum(), 0, 1000);
+      const bool hasFit = QTest::qWaitFor([scroll] { return scroll->horizontalScrollBar()->maximum() == 0; }, 1000);
       capture(window, "small-" + name);
       qInfo() << "Compact layout" << name << window.size() << scroll->viewport()->size()
               << scroll->widget()->minimumSizeHint() << scroll->horizontalScrollBar()->maximum();
-      QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+      if (!hasFit || scroll->horizontalScrollBar()->maximum() != 0)
+        overflow.append(name);
       scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
       capture(window, "end-" + name);
     }
+    QVERIFY2(overflow.isEmpty(), qPrintable(overflow.join(", ")));
   }
 
   void addAndRemove()

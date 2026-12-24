@@ -43,6 +43,8 @@ foreach(test IN ITEMS ComputerSetupModelTests DeviceTopologyTests DesktopShellTe
 endforeach()
 
 if(WIN32)
+  # The offscreen plugin on MSVC has no system fonts. Measure the same text as the packaged desktop.
+  set_tests_properties(DesktopShellTests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
   add_custom_command(TARGET DesktopShellTests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:${CMAKE_PROJECT_NAME}-core>" "$<TARGET_FILE_DIR:DesktopShellTests>"
