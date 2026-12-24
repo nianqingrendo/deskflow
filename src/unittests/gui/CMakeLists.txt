@@ -41,3 +41,11 @@ foreach(test IN ITEMS ComputerSetupModelTests DeviceTopologyTests DesktopShellTe
     endif()
   endif()
 endforeach()
+
+if(WIN32)
+  add_custom_command(TARGET DesktopShellTests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:${CMAKE_PROJECT_NAME}-core>" "$<TARGET_FILE_DIR:DesktopShellTests>"
+    VERBATIM
+  )
+endif()

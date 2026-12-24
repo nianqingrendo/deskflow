@@ -145,9 +145,12 @@ private Q_SLOTS:
     const QStringList pages = {"overview", "screens", "keyboard", "clipboard", "settings", "update"};
     for (auto &name : pages) {
       click(window, "nav-" + name);
-      capture(window, "small-" + name);
       auto scroll = window.findChild<QScrollArea *>("desktopScroll");
       QVERIFY(scroll);
+      QTRY_COMPARE_WITH_TIMEOUT(scroll->horizontalScrollBar()->maximum(), 0, 1000);
+      capture(window, "small-" + name);
+      qInfo() << "Compact layout" << name << window.size() << scroll->viewport()->size()
+              << scroll->widget()->minimumSizeHint() << scroll->horizontalScrollBar()->maximum();
       QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
       scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
       capture(window, "end-" + name);

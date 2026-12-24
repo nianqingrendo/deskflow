@@ -33,8 +33,8 @@ void MainWindow::prepareConnectionForm()
   ui->horizontalLayout_5->setStretchFactor(ui->lblComputerName, 1);
   ui->lblIpAddresses->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   ui->horizontalLayout_5->setStretchFactor(ui->lblIpAddresses, 1);
-  ui->rbModeServer->setText(text("Server · Share my keyboard and mouse", "主控端 · 共享本机键鼠"));
-  ui->rbModeClient->setText(text("Client · Use another computer’s input", "接收端 · 使用其他电脑的键鼠"));
+  ui->rbModeServer->setText(text("Server · Share local input", "主控端 · 共享本机键鼠"));
+  ui->rbModeClient->setText(text("Client · Use remote input", "接收端 · 使用其他电脑的键鼠"));
   ui->labelComputerName->setText(text("This computer", "本机名称"));
   ui->btnConfigureClient->setText(text("Client settings", "接收端设置"));
   ui->btnConfigureServer->setText(text("Edit layout", "调整布局"));

@@ -75,6 +75,8 @@ DesktopShell::DesktopShell(QWidget *connectionForm, const ServerConfig &config, 
   content->setObjectName("desktopContent");
   content->setAttribute(Qt::WA_StyledBackground);
   m_body = new QVBoxLayout(content);
+  // Recompute the scroll area's size constraints when a page changes its visible controls.
+  m_body->setSizeConstraint(QLayout::SetMinAndMaxSize);
   m_body->setContentsMargins(32, 26, 32, 26);
   m_body->setSpacing(20);
   m_body->addWidget(header());
@@ -305,7 +307,9 @@ void DesktopShell::showDevice(const QString &name)
 void DesktopShell::resizeEvent(QResizeEvent *event)
 {
   QWidget::resizeEvent(event);
-  const int margin = width() < 920 ? 20 : 32;
-  m_body->setContentsMargins(margin, 24, margin, 22);
+  const bool isNarrow = width() < 760;
+  const int margin = isNarrow ? 12 : width() < 920 ? 20 : 32;
+  m_body->setContentsMargins(margin, isNarrow ? 16 : 24, margin, isNarrow ? 16 : 22);
+  m_body->setSpacing(isNarrow ? 16 : 20);
   applyNavigation();
 }
