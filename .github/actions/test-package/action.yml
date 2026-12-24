@@ -65,11 +65,27 @@ runs:
         Get-Content -LiteralPath $report
         if ($result) { exit $result }
 
+    - name: Verify Windows menu and branding at 150% scaling
+      if: runner.os == 'Windows' && github.ref == 'refs/heads/codex/windows'
+      shell: pwsh
+      run: |
+        $env:QT_QPA_PLATFORM = 'windows'
+        $env:QT_SCALE_FACTOR = '1.5'
+        $env:DESKFLOW_UI_CAPTURES = "$env:RUNNER_TEMP/deskflow-ui/dpi150"
+        $report = "$env:RUNNER_TEMP/desktop-tests-dpi150.txt"
+        & 'build/src/unittests/gui/DesktopShellTests-bin/DesktopShellTests.exe' windowsMenuAndBrand -o "$report,txt"
+        $result = $LASTEXITCODE
+        Get-Content -LiteralPath $report
+        if ($result) { exit $result }
+        if (-not (Get-ChildItem -LiteralPath $env:DESKFLOW_UI_CAPTURES -File -Filter '*.png')) {
+          throw 'Missing Windows UI screenshots at 150% scaling'
+        }
+
     - uses: actions/upload-artifact@v7
       if: always() && runner.os == 'Windows' && github.ref == 'refs/heads/codex/windows'
       with:
         name: deskflow-win-ui
-        path: ${{ runner.temp }}/deskflow-ui/*.png
+        path: ${{ runner.temp }}/deskflow-ui/**/*.png
         retention-days: 3
         if-no-files-found: error
 

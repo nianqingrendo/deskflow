@@ -16,14 +16,18 @@
 #include "gui/widgets/ComputerSetupView.h"
 #include "gui/widgets/LogDock.h"
 
+#include <QAction>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -72,7 +76,9 @@ private Q_SLOTS:
     Settings::setValue(Settings::Core::ComputerName, "Windows-PC");
     Settings::setValue(Settings::Gui::Autohide, false);
     Settings::setValue(Settings::Gui::AutoStartCore, false);
+#ifndef Q_OS_WIN
     Settings::setValue(Settings::Gui::LogExpanded, false);
+#endif
     Settings::setValue(Settings::Gui::AutoUpdateCheck, false);
     Settings::setValue(Settings::Core::ProcessMode, Settings::ProcessMode::Desktop);
     Settings::setValue(Settings::Security::TlsEnabled, false);
@@ -165,6 +171,73 @@ private Q_SLOTS:
     }
     QVERIFY2(overflow.isEmpty(), qPrintable(overflow.join(", ")));
   }
+
+#ifdef Q_OS_WIN
+  void windowsMenuAndBrand()
+  {
+    Settings::setValue(Settings::Gui::DesktopTheme, 2);
+    Settings::setValue(Settings::Core::CoreMode, Mode::Server);
+    Settings::setValue(Settings::Gui::LogExpanded, true);
+    ServerConfig config;
+    config.addClient("Mac-mini");
+    config.commit();
+    MainWindow window;
+    window.resize(1058, 730);
+    window.show();
+    auto *shell = window.findChild<DesktopShell *>();
+    QVERIFY(shell);
+    shell->sync({Mode::Server, deskflow::core::ProcessState::Started,
+                 deskflow::core::ConnectionState::Connected, {"Mac-mini"}, true, true});
+    capture(window, "windows-brand");
+    auto *name = window.findChild<QLabel *>("sidebarName");
+    QVERIFY(name && name->isVisible());
+    QCOMPARE(name->text(), QString("Deskflow"));
+    qInfo() << "Brand" << window.devicePixelRatioF() << name->contentsRect().width()
+            << name->fontMetrics().horizontalAdvance(name->text());
+    QVERIFY(name->contentsRect().width() >= name->fontMetrics().horizontalAdvance(name->text()));
+    QVERIFY(!window.findChild<QMenuBar *>());
+    auto *tray = window.findChild<QSystemTrayIcon *>();
+    QVERIFY(tray && !window.windowIcon().isNull());
+    const auto expected = QIcon(":/desktop/icons/logo.svg").pixmap(32, 32).toImage();
+    QVERIFY(!expected.isNull());
+    QCOMPARE(window.windowIcon().pixmap(32, 32).toImage(), expected);
+    QCOMPARE(tray->icon().pixmap(32, 32).toImage(), expected);
+    verifyMenu(window);
+    click(window, "collapse");
+    QVERIFY(!name->isVisible());
+    click(window, "collapse");
+    QVERIFY(name->isVisible());
+    window.resize(window.minimumSize());
+    capture(window, "windows-compact");
+    click(window, "applicationMenu");
+    auto *menu = window.findChild<QMenu *>("desktopCommands");
+    QVERIFY(menu && menu->isVisible());
+    QTest::keyClick(menu, Qt::Key_Escape);
+    QTRY_VERIFY(!menu->isVisible());
+  }
+
+  void logStartsCollapsedAfterUpgrade()
+  {
+    Settings::setValue(Settings::Gui::LogExpanded, true);
+    {
+      MainWindow window;
+      window.show();
+      auto *log = window.findChild<LogDock *>();
+      QVERIFY(log && log->isHidden());
+      log->toggleViewAction()->trigger();
+      QTRY_VERIFY(log->isVisible());
+      window.hide();
+      window.show();
+      QTRY_VERIFY(log->isVisible());
+    }
+    MainWindow reopened;
+    reopened.show();
+    auto *log = reopened.findChild<LogDock *>();
+    QVERIFY(log && log->isHidden());
+    QVERIFY(!log->toggleViewAction()->isChecked());
+    capture(reopened, "log-on-reopen");
+  }
+#endif
 
   void addAndRemove()
   {
@@ -263,6 +336,35 @@ private Q_SLOTS:
   }
 
 private:
+#ifdef Q_OS_WIN
+  static void verifyMenu(MainWindow &window)
+  {
+    auto *menu = window.findChild<QMenu *>("desktopCommands");
+    auto *log = window.findChild<LogDock *>();
+    QVERIFY(menu && log && log->isHidden());
+    click(window, "applicationMenu");
+    QTRY_VERIFY(menu->isVisible());
+    capture(*menu, "main-menu");
+    QCOMPARE(menu->actions().size(), 4);
+    for (auto *item : menu->actions()) {
+      QVERIFY(item->menu() && !item->menu()->actions().isEmpty());
+      for (auto *action : item->menu()->actions())
+        QVERIFY(window.actions().contains(action));
+    }
+    auto *viewItem = menu->actions().at(2);
+    auto *view = viewItem->menu();
+    QCOMPARE(view->actions().first(), log->toggleViewAction());
+    menu->setActiveAction(viewItem);
+    QTest::keyClick(menu, Qt::Key_Right);
+    QTRY_VERIFY(view->isVisible());
+    capture(*view, "view-menu");
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, view->actionGeometry(log->toggleViewAction()).center());
+    QTRY_VERIFY(log->isVisible());
+    log->toggleViewAction()->trigger();
+    QTRY_VERIFY(log->isHidden());
+  }
+#endif
+
   static void verifyAppearanceAndLog(MainWindow &window)
   {
     auto picker = window.findChild<QWidget *>("appearance");

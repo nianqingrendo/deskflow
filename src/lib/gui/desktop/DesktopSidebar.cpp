@@ -57,10 +57,14 @@ QWidget *DesktopShell::sidebar()
   auto logo = new QLabel;
   logo->setPixmap(QIcon(":/desktop/icons/logo.svg").pixmap(37, 37));
   auto name = new QLabel("Deskflow");
+  name->setObjectName("sidebarName");
+  name->setContentsMargins(0, 0, 4, 0);
+  name->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
   name->setProperty("df", "brand");
   brand->addWidget(logo);
   brand->addWidget(name);
   auto top = new QHBoxLayout;
+  top->setSpacing(0);
   top->addWidget(m_brand);
   top->addStretch();
   m_collapse = new QPushButton;
@@ -69,7 +73,6 @@ QWidget *DesktopShell::sidebar()
   m_collapse->setIconSize(QSize(18, 18));
   m_collapse->setObjectName("collapse");
   top->addWidget(m_collapse);
-  top->addStretch();
   rail->addLayout(top);
   rail->addSpacing(20);
   m_navigation = new QButtonGroup(this);
@@ -115,8 +118,10 @@ void DesktopShell::applyNavigation()
   const bool isDark = palette().window().color().lightness() < 128;
   const QColor muted(isDark ? "#bdc9db" : "#53637a");
   const QColor active(isDark ? "#86c2ff" : "#006ce7");
-  m_side->setFixedWidth(isCompact ? 74 : 212);
   m_brand->setVisible(!isCompact);
+  const auto margins = m_side->layout()->contentsMargins();
+  const int brandWidth = m_brand->sizeHint().width() + m_collapse->width() + 12;
+  m_side->setFixedWidth(isCompact ? 74 : qMax(224, brandWidth + margins.left() + margins.right()));
   m_picker->setVisible(!isCompact);
   m_collapse->setIcon(DesktopUi::icon("panels", muted));
   m_collapse->setToolTip(m_isCollapsed ? text("Show sidebar", "展开侧栏") : text("Hide sidebar", "收起侧栏"));
@@ -146,4 +151,6 @@ void DesktopShell::refreshStyle()
   m_preferences->setThemeIndex(m_theme);
   applyNavigation();
   m_power->setIcon(DesktopUi::icon("power", palette().windowText().color()));
+  if (m_menuButton)
+    m_menuButton->setIcon(DesktopUi::icon("menu", palette().windowText().color()));
 }

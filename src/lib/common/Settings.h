@@ -360,6 +360,10 @@ private:
     , Gui::ShownServerFirstStartMessage
     , Gui::ShowVersionInTitle
     , Gui::IgnoreMissingKeyboardLayouts
+#ifdef Q_OS_WIN
+    , Gui::LogExpanded
+    , Gui::SymbolicTrayIcon
+#endif
     , Core::PreventSleep
     , Core::EnableEnterCommand
     , Core::EnableExitCommand
@@ -385,8 +389,10 @@ private:
       Core::UseHooks
     , Gui::CloseToTray
     , Gui::CloseReminder
+#ifndef Q_OS_WIN
     , Gui::LogExpanded
     , Gui::SymbolicTrayIcon
+#endif
     , Security::TlsEnabled
     , Security::CheckPeers
     , Server::EnableClipboard

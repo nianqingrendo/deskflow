@@ -125,6 +125,9 @@ int main(int argc, char *argv[])
 
   // Sets the fallback icon path and fallback theme
   updateIconTheme();
+#ifdef Q_OS_WIN
+  QApplication::setWindowIcon(deskflow::gui::applicationIcon());
+#endif
 
   qInstallMessageHandler(deskflow::gui::messages::messageHandler);
   qInfo("%s v%s", kAppName, kDisplayVersion);

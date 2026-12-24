@@ -17,6 +17,15 @@
 
 namespace deskflow::gui {
 
+inline QIcon applicationIcon()
+{
+#ifdef Q_OS_WIN
+  return QIcon(QStringLiteral(":/desktop/icons/logo.svg"));
+#else
+  return QIcon::fromTheme(kRevFqdnName);
+#endif
+}
+
 /**
  * @brief Detects dark mode in a universal manner (all Qt versions).
  * Until better platform support is added, it's more reliable to use the old way (compare text and window lightness),

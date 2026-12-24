@@ -18,6 +18,7 @@ class UpdatePage;
 class VersionChecker;
 class QButtonGroup;
 class QLabel;
+class QMenu;
 class QPushButton;
 class QScrollArea;
 class QStackedWidget;
@@ -43,12 +44,14 @@ public:
   void selectPage(Page page);
   void sync(const State &state);
   void refreshStyle();
+  void openMenu(QMenu *menu);
 
 Q_SIGNALS:
   void layoutRequested(const QString &computerName);
   void connectionRequested();
   void powerRequested();
   void trayRequested(QPoint position);
+  void menuRequested();
   void statusRequested(bool isVisible);
   void fingerprintRequested();
   void releasesRequested();
@@ -78,6 +81,7 @@ private:
   QPushButton *m_collapse;
   QPushButton *m_tray;
   QPushButton *m_power;
+  QPushButton *m_menuButton = nullptr;
   QLabel *m_title;
   QLabel *m_status;
   QLabel *m_elapsed;

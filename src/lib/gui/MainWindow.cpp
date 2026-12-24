@@ -97,7 +97,7 @@ MainWindow::MainWindow()
 {
   ui->setupUi(this);
 
-  setWindowIcon(QIcon::fromTheme(kRevFqdnName));
+  setWindowIcon(deskflow::gui::applicationIcon());
 
   addDockWidget(Qt::BottomDockWidgetArea, m_logDock);
 
@@ -252,7 +252,7 @@ void MainWindow::setupControls()
     Settings::setValue(Settings::Core::LastVersion, kVersion);
   }
 
-  if (!Settings::value(Settings::Gui::LogExpanded).toBool()) {
+  if (deskflow::platform::isWindows() || !Settings::value(Settings::Gui::LogExpanded).toBool()) {
     m_logDock->hide();
   }
 
@@ -717,6 +717,10 @@ void MainWindow::createMenuBar()
   m_menuHelp->addAction(m_actionAbout);
   m_menuHelp->addAction(m_actionShowHelp);
 
+  if (deskflow::platform::isWindows()) {
+    createDesktopMenu();
+    return;
+  }
   auto menuBar = new QMenuBar(this);
   menuBar->addMenu(m_menuFile);
   menuBar->addMenu(m_menuEdit);
@@ -840,8 +844,8 @@ void MainWindow::setTrayIcon()
 
   QString themeIcon = kRevFqdnName;
   if (!Settings::value(Settings::Gui::SymbolicTrayIcon).toBool()) {
-    if (deskflow::platform::isMac())
-      m_trayIcon->setIcon(QIcon::fromTheme(themeIcon));
+    if (deskflow::platform::isMac() || deskflow::platform::isWindows())
+      m_trayIcon->setIcon(windowIcon());
     else
       m_trayIcon->setIcon(QIcon(fallbackPath.arg(kAppId, QStringLiteral("dark"), themeIcon)));
     return;
@@ -1129,7 +1133,7 @@ void MainWindow::changeEvent(QEvent *e)
     updateIconTheme();
     if (m_desktop)
       m_desktop->refreshStyle();
-    setWindowIcon(QIcon::fromTheme(kRevFqdnName));
+    setWindowIcon(deskflow::gui::applicationIcon());
     setTrayIcon();
   } else if (e->type() == QEvent::LanguageChange) {
     ui->retranslateUi(this);

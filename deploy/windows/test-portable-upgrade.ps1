@@ -51,11 +51,11 @@ function Test-UpgradedWindow($target) {
 
 $work = [IO.Directory]::CreateTempSubdirectory('Deskflow-upgrade-').FullName
 try {
-    $previous = '1.27.0.11'
+    $previous = '1.27.0.16'
     $url = "https://github.com/nianqingrendo/deskflow/releases/download/df-$previous/Deskflow-win-x64-portable.zip"
     $zip = "$work\previous.zip"
     Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 60 -MaximumRetryCount 2
-    if ((Get-FileHash $zip).Hash -ne 'd609e243efb77ba33187035f18c0c1c11ecad1b5ecf0b1ee79a3eead68ed3ac6') {
+    if ((Get-FileHash $zip).Hash -ne '55bdb882711f2afab9faa627dcc6172d8940ececb269eb22024364f8922c9ec9') {
         throw "上一版 $previous 下载摘要不匹配"
     }
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, "$work\old")
@@ -65,7 +65,8 @@ try {
     $config = 'settings\Deskflow.conf'
     [IO.File]::WriteAllLines("$target\$config", [string[]]@(
         '[core]', 'computerName=Deskflow-CI', '[security]', 'tlsEnabled=false',
-        '[gui]', 'autoHide=false', 'enableUpdateCheck=false', 'startCoreWithGui=false', 'closeToTray=false'
+        '[gui]', 'autoHide=false', 'enableUpdateCheck=false', 'startCoreWithGui=false', 'closeToTray=false',
+        'logExpanded=true'
     ))
     $settingsHash = (Get-FileHash "$target\$config").Hash
     $version = (Get-Item -LiteralPath "$PackageRoot\deskflow.exe").VersionInfo.ProductVersion

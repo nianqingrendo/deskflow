@@ -138,6 +138,7 @@ private:
   void setupControls();
   void prepareConnectionForm();
   void setupDesktop();
+  void createDesktopMenu();
   void syncDesktop();
   void updateDesktopStatus();
   void showFirstConnectedMessage();
@@ -199,6 +200,7 @@ private:
   QMenu *m_menuEdit = nullptr;
   QMenu *m_menuView = nullptr;
   QMenu *m_menuHelp = nullptr;
+  QMenu *m_desktopMenu = nullptr;
 
   // Window Actions
   QAction *m_actionAbout = nullptr;

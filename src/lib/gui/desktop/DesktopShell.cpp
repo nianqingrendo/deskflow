@@ -13,8 +13,10 @@
 #include "gui/TlsUtility.h"
 #include "gui/config/ServerConfig.h"
 
+#include <QAction>
 #include <QButtonGroup>
 #include <QLabel>
+#include <QMenu>
 #include <QCheckBox>
 #include <QStackedWidget>
 #include <QPushButton>
@@ -126,8 +128,34 @@ QWidget *DesktopShell::header()
   top->addWidget(m_status);
   top->addStretch();
   top->addWidget(m_power);
+#ifdef Q_OS_WIN
+  m_menuButton = new QPushButton;
+  m_menuButton->setObjectName("applicationMenu");
+  m_menuButton->setProperty("df", "icon");
+  m_menuButton->setAccessibleName(text("Main menu", "主菜单"));
+  m_menuButton->setToolTip(text("Main menu (F10)", "主菜单 (F10)"));
+  m_menuButton->setIconSize(QSize(20, 20));
+  m_menuButton->setFixedSize(36, 34);
+  m_menuButton->setCursor(Qt::PointingHandCursor);
+  top->addWidget(m_menuButton);
+  connect(m_menuButton, &QPushButton::clicked, this, &DesktopShell::menuRequested);
+#endif
   connect(m_power, &QPushButton::clicked, this, &DesktopShell::powerRequested);
   return bar;
+}
+
+void DesktopShell::openMenu(QMenu *menu)
+{
+  if (!m_menuButton || !menu)
+    return;
+  m_scroll->ensureWidgetVisible(m_menuButton, 0, 8);
+  menu->setPalette(palette());
+  for (auto *action : menu->actions()) {
+    if (auto *child = action->menu())
+      child->setPalette(palette());
+  }
+  const auto x = m_menuButton->width() - menu->sizeHint().width();
+  menu->popup(m_menuButton->mapToGlobal(QPoint(x, m_menuButton->height() + 5)));
 }
 
 QWidget *DesktopShell::diagram()

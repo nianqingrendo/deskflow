@@ -7,6 +7,7 @@
 #include "MainWindow.h"
 #include "ui_MainWindow.h"
 
+#include "common/PlatformInfo.h"
 #include "desktop/DesktopShell.h"
 #include "desktop/DesktopUi.h"
 #include "desktop/PreferencePages.h"
@@ -16,6 +17,7 @@
 #include <QAction>
 #include <QMenu>
 #include <QScreen>
+#include <QShortcut>
 #include <QTimer>
 
 using DesktopUi::text;
@@ -46,6 +48,25 @@ void MainWindow::prepareConnectionForm()
     button->setProperty("df", "icon");
 }
 
+void MainWindow::createDesktopMenu()
+{
+  m_desktopMenu = new QMenu(this);
+  m_desktopMenu->setObjectName("desktopCommands");
+  for (auto *menu : {m_menuFile, m_menuEdit, m_menuView, m_menuHelp}) {
+    m_desktopMenu->addMenu(menu);
+    addActions(menu->actions());
+  }
+  const auto bind = [this](QKeySequence sequence, QMenu *menu) {
+    auto *shortcut = new QShortcut(sequence, this);
+    connect(shortcut, &QShortcut::activated, this, [this, menu] { m_desktop->openMenu(menu); });
+  };
+  bind(QKeySequence(Qt::Key_F10), m_desktopMenu);
+  bind(QKeySequence(Qt::ALT | Qt::Key_F), m_menuFile);
+  bind(QKeySequence(Qt::ALT | Qt::Key_E), m_menuEdit);
+  bind(QKeySequence(Qt::ALT | Qt::Key_V), m_menuView);
+  bind(QKeySequence(Qt::ALT | Qt::Key_H), m_menuHelp);
+}
+
 void MainWindow::setupDesktop()
 {
   const auto page = m_desktop ? m_desktop->page() : DesktopShell::Overview;
@@ -67,6 +88,7 @@ void MainWindow::setupDesktop()
   connect(m_desktop, &DesktopShell::trayRequested, this, [this](QPoint position) {
     m_trayIcon->contextMenu()->popup(position);
   });
+  connect(m_desktop, &DesktopShell::menuRequested, this, [this] { m_desktop->openMenu(m_desktopMenu); });
   connect(m_desktop, &DesktopShell::layoutRequested, this, [this](const QString &name) {
     showConfigureServer({}, name);
   });
@@ -133,7 +155,8 @@ void MainWindow::toggleLogVisible(bool isVisible)
 {
   if (!this->isVisible() || isMinimized())
     return;
-  Settings::setValue(Settings::Gui::LogExpanded, isVisible);
+  if (!deskflow::platform::isWindows())
+    Settings::setValue(Settings::Gui::LogExpanded, isVisible);
   updateDesktopStatus();
   Settings::setValue(Settings::Gui::WindowGeometry, geometry());
 }
