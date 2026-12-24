@@ -182,8 +182,13 @@ private Q_SLOTS:
     config.addClient("Mac-mini");
     config.commit();
     MainWindow window;
-    window.resize(1058, 730);
+    const auto compact = window.minimumSize();
     window.show();
+    // Windows clamps the initial geometry to the runner's 1024-pixel desktop before applying DPI scaling.
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const QSize desktop(1058, 730);
+    window.setFixedSize(desktop);
+    QTRY_COMPARE(window.size(), desktop);
     auto *shell = window.findChild<DesktopShell *>();
     QVERIFY(shell);
     shell->sync({Mode::Server, deskflow::core::ProcessState::Started,
@@ -208,7 +213,7 @@ private Q_SLOTS:
     QVERIFY(!name->isVisible());
     click(window, "collapse");
     QVERIFY(name->isVisible());
-    window.resize(window.minimumSize());
+    window.setFixedSize(compact);
     capture(window, "windows-compact");
     click(window, "applicationMenu");
     auto *menu = window.findChild<QMenu *>("desktopCommands");
