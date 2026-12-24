@@ -221,7 +221,7 @@ void DesktopShell::selectPage(Page page)
   m_connection->setVisible(page == Layout);
   m_preferences->setVisible(page >= Keyboard && page <= General);
   if (page >= Keyboard && page <= General) {
-    m_preferences->setCurrentIndex(page - Keyboard);
+    m_preferences->selectPage(page - Keyboard);
     m_preferences->refresh(m_isServer);
   }
   m_updates->setVisible(page == Updates);

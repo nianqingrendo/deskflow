@@ -173,14 +173,23 @@ QWidget *testPanel(bool isOutgoing)
 }
 } // namespace
 
-PreferencePages::PreferencePages(QWidget *parent) : QStackedWidget(parent)
+PreferencePages::PreferencePages(QWidget *parent) : QWidget(parent)
 {
-  addWidget(keyboardPage());
-  addWidget(clipboardPage());
-  addWidget(generalPage());
+  auto *pages = content(this);
+  pages->addWidget(keyboardPage());
+  pages->addWidget(clipboardPage());
+  pages->addWidget(generalPage());
+  selectPage(0);
   setThemeIndex(0);
   connect(Settings::instance(), &Settings::settingsWritableChanged, this, [this] { refresh(m_isServer); });
   refresh(Settings::value(Settings::Core::CoreMode).value<Settings::CoreMode>() == Settings::CoreMode::Server);
+}
+
+void PreferencePages::selectPage(int index)
+{
+  // Only the visible page should determine the scrollable height.
+  for (int i = 0; i < layout()->count(); ++i)
+    layout()->itemAt(i)->widget()->setVisible(i == index);
 }
 
 void PreferencePages::setServerConfig(const ServerConfig &config)

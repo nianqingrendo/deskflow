@@ -7,7 +7,7 @@
 #pragma once
 
 #include <QHash>
-#include <QStackedWidget>
+#include <QWidget>
 
 class QCheckBox;
 class QComboBox;
@@ -16,12 +16,13 @@ class QPushButton;
 class QVBoxLayout;
 class ServerConfig;
 
-class PreferencePages : public QStackedWidget
+class PreferencePages : public QWidget
 {
   Q_OBJECT
 
 public:
   explicit PreferencePages(QWidget *parent = nullptr);
+  void selectPage(int index);
   void setServerConfig(const ServerConfig &config);
   void refresh(bool isServer);
   void setThemeIndex(int index);

@@ -154,9 +154,12 @@ private Q_SLOTS:
       const bool hasFit = QTest::qWaitFor([scroll] { return scroll->horizontalScrollBar()->maximum() == 0; }, 1000);
       capture(window, "small-" + name);
       qInfo() << "Compact layout" << name << window.size() << scroll->viewport()->size()
-              << scroll->widget()->minimumSizeHint() << scroll->horizontalScrollBar()->maximum();
+              << scroll->widget()->minimumSizeHint() << scroll->horizontalScrollBar()->maximum()
+              << scroll->verticalScrollBar()->maximum();
       if (!hasFit || scroll->horizontalScrollBar()->maximum() != 0)
         overflow.append(name);
+      if (name == "keyboard" || name == "clipboard")
+        QTRY_COMPARE_WITH_TIMEOUT(scroll->verticalScrollBar()->maximum(), 0, 1000);
       scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
       capture(window, "end-" + name);
     }
