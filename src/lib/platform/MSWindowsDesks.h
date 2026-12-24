@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * Windows 桌面线程、切屏、键鼠事件和光标管理接口。
  * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
@@ -18,6 +18,8 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
+
+#include "platform/MSWindowsCursor.h"
 
 class Event;
 class EventQueueTimer;
@@ -86,6 +88,9 @@ public:
   Prepares a desk for when the cursor leaves it.
   */
   void leave(HKL keyLayout);
+
+  /// 主机回中后通知桌面线程释放临时捕获。无参数、返回值或异常，投递失败记日志。
+  void finishCursorWarp() const;
 
   //! Notify of options changes
   /*!
@@ -186,7 +191,8 @@ private:
     HDESK m_desk;
     HWND m_window;
     HWND m_foregroundWindow;
-    bool m_lowLevel;
+    bool m_lowLevel = false;
+    MSWindowsCursor m_cursor;
     bool m_hasRelativeRestorePosition = false;
     int32_t m_relativeRestoreX = 0;
     int32_t m_relativeRestoreY = 0;
@@ -207,7 +213,8 @@ private:
   void saveRelativeRestorePosition(Desk *desk) const;
   bool restoreRelativeCursorPosition(Desk *desk) const;
   void deskEnter(Desk *desk);
-  void deskLeave(Desk *desk, HKL keyLayout);
+  /// 在指定桌面按给定键盘布局切出。beforeWarp 表示主机即将首次回中。无返回值或新增异常。
+  void deskLeave(Desk *desk, HKL keyLayout, bool beforeWarp);
   void deskThread(const void *vdesk);
 
   // desk switch checking and handling

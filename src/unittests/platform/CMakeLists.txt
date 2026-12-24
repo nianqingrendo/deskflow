@@ -3,6 +3,13 @@
 
 if (WIN32)
   create_test(
+    NAME MSWindowsCursorTests
+    DEPENDS platform
+    LIBS app base arch
+    SOURCE MSWindowsCursorTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  create_test(
     NAME MSWindowsClipboardWriteTests
     DEPENDS platform
     LIBS app base arch

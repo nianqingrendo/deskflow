@@ -1,5 +1,5 @@
 /*
- * Deskflow -- mouse and keyboard sharing utility
+ * 管理 Windows 桌面线程、光标切换与输入转发。
  * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
@@ -60,7 +60,7 @@
 #define DESKFLOW_MSG_SWITCH DESKFLOW_HOOK_LAST_MSG + 1
 // <unused>; <unused>
 #define DESKFLOW_MSG_ENTER DESKFLOW_HOOK_LAST_MSG + 2
-// <unused>; <unused>
+// wParam 为键盘布局，lParam 表示切出后主线程是否会立即回中。
 #define DESKFLOW_MSG_LEAVE DESKFLOW_HOOK_LAST_MSG + 3
 // wParam = flags, HIBYTE(lParam) = virtual key, LOBYTE(lParam) = scan code
 #define DESKFLOW_MSG_FAKE_KEY DESKFLOW_HOOK_LAST_MSG + 4
@@ -80,6 +80,8 @@
 #define DESKFLOW_MSG_FAKE_REL_MOVE DESKFLOW_HOOK_LAST_MSG + 11
 // enable; <unused>
 #define DESKFLOW_MSG_FAKE_INPUT DESKFLOW_HOOK_LAST_MSG + 12
+// 屏幕范围改变时移动主机的光标遮挡窗。
+#define DESKFLOW_MSG_CENTER_CHANGED DESKFLOW_HOOK_LAST_MSG + 13
 
 static void send_keyboard_input(WORD wVk, WORD wScan, DWORD dwFlags)
 {
@@ -122,7 +124,7 @@ MSWindowsDesks::MSWindowsDesks(
       m_events(events)
 {
 
-  m_cursor = createBlankCursor();
+  m_cursor = m_isPrimary ? nullptr : createBlankCursor();
   m_deskClass = createDeskWindowClass(m_isPrimary);
   m_keyLayout = AppUtilWindows::instance().getCurrentKeyboardLayout();
   resetOptions();
@@ -175,7 +177,15 @@ void MSWindowsDesks::enter()
 
 void MSWindowsDesks::leave(HKL keyLayout)
 {
-  sendMessage(DESKFLOW_MSG_LEAVE, (WPARAM)keyLayout, 0);
+  sendMessage(DESKFLOW_MSG_LEAVE, (WPARAM)keyLayout, m_isPrimary);
+}
+
+void MSWindowsDesks::finishCursorWarp() const
+{
+  if (m_activeDesk && m_activeDesk->m_window &&
+      !PostMessage(m_activeDesk->m_window, MSWindowsCursor::warpFinished, 0, 0)) {
+    LOG_WARN("主机回中完成通知投递失败，错误码 %lu", GetLastError());
+  }
 }
 
 void MSWindowsDesks::resetOptions()
@@ -215,6 +225,9 @@ void MSWindowsDesks::setShape(
   m_xCenter = xCenter;
   m_yCenter = yCenter;
   m_multimon = isMultimon;
+  if (m_isPrimary && !m_isOnComputer) {
+    sendMessage(DESKFLOW_MSG_CENTER_CHANGED, 0, 0);
+  }
 }
 
 void MSWindowsDesks::installScreensaverHooks(bool install)
@@ -426,6 +439,19 @@ void MSWindowsDesks::destroyWindow(HWND hwnd) const
 
 LRESULT CALLBACK MSWindowsDesks::primaryDeskProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
+  if (msg == WM_SETCURSOR && IsWindowVisible(hwnd)) {
+    SetCursor(nullptr);
+    return TRUE;
+  }
+  if (msg == MSWindowsCursor::warpFinished) {
+    if (!MSWindowsCursor::release(hwnd)) {
+      LOG_WARN("主机回中后释放鼠标捕获失败，错误码 %lu", GetLastError());
+    }
+    if (IsWindowVisible(hwnd)) {
+      SetCursor(nullptr);
+    }
+    return 0;
+  }
   return DefWindowProc(hwnd, msg, wParam, lParam);
 }
 
@@ -533,16 +559,22 @@ void setCursorVisibility(bool visible)
 
 void MSWindowsDesks::deskEnter(Desk *desk)
 {
-  if (!m_isPrimary) {
+  if (m_isPrimary) {
+    if (!MSWindowsCursor::release(desk->m_window)) {
+      LOG_WARN("返回主机时释放鼠标捕获失败，错误码 %lu", GetLastError());
+    }
+  } else {
     ReleaseCapture();
     if (m_relativeMouseMoves) {
       restoreRelativeCursorPosition(desk);
     }
+    setCursorVisibility(true);
   }
 
-  setCursorVisibility(true);
-
   SetWindowPos(desk->m_window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW);
+  if (m_isPrimary) {
+    desk->m_cursor.restore();
+  }
 
   // restore the foreground window
   // XXX -- this raises the window to the top of the Z-order.  we
@@ -550,45 +582,29 @@ void MSWindowsDesks::deskEnter(Desk *desk)
   // (mouse over activation) but i've no idea how to do that.
   // the obvious workaround of using SetWindowPos() to move it back
   // after being raised doesn't work.
-  DWORD thisThread = GetWindowThreadProcessId(desk->m_window, nullptr);
-  DWORD thatThread = GetWindowThreadProcessId(desk->m_foregroundWindow, nullptr);
-  AttachThreadInput(thatThread, thisThread, TRUE);
-  SetForegroundWindow(desk->m_foregroundWindow);
-  AttachThreadInput(thatThread, thisThread, FALSE);
+  if (desk->m_foregroundWindow) {
+    DWORD thisThread = GetWindowThreadProcessId(desk->m_window, nullptr);
+    DWORD thatThread = GetWindowThreadProcessId(desk->m_foregroundWindow, nullptr);
+    AttachThreadInput(thatThread, thisThread, TRUE);
+    SetForegroundWindow(desk->m_foregroundWindow);
+    AttachThreadInput(thatThread, thisThread, FALSE);
+  }
   EnableWindow(desk->m_window, desk->m_lowLevel ? FALSE : TRUE);
   desk->m_foregroundWindow = nullptr;
 }
 
-void MSWindowsDesks::deskLeave(Desk *desk, HKL keyLayout)
+void MSWindowsDesks::deskLeave(Desk *desk, HKL keyLayout, bool beforeWarp)
 {
-  if (!m_isPrimary && m_relativeMouseMoves) {
-    saveRelativeRestorePosition(desk);
-  }
-
-  setCursorVisibility(false);
-
   if (m_isPrimary) {
-    // map a window to hide the cursor and to use whatever keyboard
-    // layout we choose rather than the keyboard layout of the last
-    // active window.
-    int x, y, w, h;
     if (desk->m_lowLevel) {
-      // with a low level hook the cursor will never budge so
-      // just a 1x1 window is sufficient.
-      x = m_xCenter;
-      y = m_yCenter;
-      w = 1;
-      h = 1;
+      // 即使保留原前台窗口，也需让透明窗口接收光标消息。
+      EnableWindow(desk->m_window, TRUE);
+      if (!MSWindowsCursor::position(desk->m_window, m_xCenter, m_yCenter)) {
+        LOG_WARN("定位主机光标遮挡窗失败，错误码 %lu", GetLastError());
+      }
     } else {
-      // with regular hooks the cursor will jitter as it's moved
-      // by the user then back to the center by us.  to be sure
-      // we never lose it, cover all the monitors with the window.
-      x = m_x;
-      y = m_y;
-      w = m_w;
-      h = m_h;
+      SetWindowPos(desk->m_window, HWND_TOP, m_x, m_y, m_w, m_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
-    SetWindowPos(desk->m_window, HWND_TOP, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
     // switch to requested keyboard layout
     ActivateKeyboardLayout(keyLayout, 0);
@@ -601,18 +617,10 @@ void MSWindowsDesks::deskLeave(Desk *desk, HKL keyLayout)
       SetActiveWindow(desk->m_window);
     }
 
-    // if using low-level hooks then disable the foreground window
-    // so it can't mess up any of our keyboard events.  the console
-    // program, for example, will cause characters to be reported as
-    // unshifted, regardless of the shift key state.  interestingly
-    // we do see the shift key go down and up.
-    //
-    // note that we must enable the window to activate it and we
-    // need to disable the window on deskEnter.
+    // 接管前台可避免控制台等程序干扰组合键，保留前台的用户选项优先。
     else {
       desk->m_foregroundWindow = getForegroundWindow();
       if (desk->m_foregroundWindow != nullptr) {
-        EnableWindow(desk->m_window, TRUE);
         SetActiveWindow(desk->m_window);
         DWORD thisThread = GetWindowThreadProcessId(desk->m_window, nullptr);
         DWORD thatThread = GetWindowThreadProcessId(desk->m_foregroundWindow, nullptr);
@@ -622,7 +630,15 @@ void MSWindowsDesks::deskLeave(Desk *desk, HKL keyLayout)
         AttachThreadInput(thatThread, thisThread, FALSE);
       }
     }
+    // 切换前台可能重设箭头。先完成切换并清空光标，主线程才可将指针移至中央。
+    if (!desk->m_cursor.hide(desk->m_window, beforeWarp)) {
+      LOG_WARN("主机光标显示计数未能降到隐藏范围，已清空光标形状");
+    }
   } else {
+    if (m_relativeMouseMoves) {
+      saveRelativeRestorePosition(desk);
+    }
+    setCursorVisibility(false);
     // move hider window under the cursor center, raise, and show it
     SetWindowPos(desk->m_window, HWND_TOP, m_xCenter, m_yCenter, 1, 1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
@@ -720,7 +736,13 @@ void MSWindowsDesks::deskThread(const void *vdesk)
     case DESKFLOW_MSG_LEAVE:
       m_isOnComputer = false;
       m_keyLayout = (HKL)msg.wParam;
-      deskLeave(desk, m_keyLayout);
+      deskLeave(desk, m_keyLayout, msg.lParam != 0);
+      break;
+
+    case DESKFLOW_MSG_CENTER_CHANGED:
+      if (desk->m_lowLevel && !MSWindowsCursor::position(desk->m_window, m_xCenter, m_yCenter)) {
+        LOG_WARN("屏幕变化后重新定位光标遮挡窗失败，错误码 %lu", GetLastError());
+      }
       break;
 
     case DESKFLOW_MSG_FAKE_KEY:

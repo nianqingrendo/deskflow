@@ -297,6 +297,7 @@ void MSWindowsComputer::leave()
   if (m_isPrimary) {
     LOG_VERBOSE("centering cursor on leave: %+d, %+d", m_xCenter, m_yCenter);
     warpCursor(m_xCenter, m_yCenter);
+    m_desks->finishCursorWarp();
 
     // disable special key sequences on win95 family
     enableSpecialKeys(false);
@@ -1349,12 +1350,14 @@ bool MSWindowsComputer::onDisplayChange()
 {
   // computer resolution may have changed.  save old shape.
   int32_t xOld = m_x, yOld = m_y, wOld = m_w, hOld = m_h;
+  const int32_t oldCenterX = m_xCenter, oldCenterY = m_yCenter;
 
   // update shape
   updateComputerShape();
 
   // do nothing if resolution hasn't changed
-  if (xOld != m_x || yOld != m_y || wOld != m_w || hOld != m_h) {
+  if (xOld != m_x || yOld != m_y || wOld != m_w || hOld != m_h ||
+      (m_isPrimary && (oldCenterX != m_xCenter || oldCenterY != m_yCenter))) {
     if (m_isPrimary) {
       if (!m_isOnComputer) {
         LOG_VERBOSE("centering cursor on display change: %+d, %+d", m_xCenter, m_yCenter);
