@@ -29,13 +29,13 @@ public:
   ServerConfigDialog(QWidget *parent, ServerConfig &config);
   ~ServerConfigDialog() override;
   bool addClient(const QString &clientName);
+  void selectComputer(const QString &name);
   void message(const QString &message)
   {
     m_message = message;
   }
 
 protected:
-  void onComputerRemoved();
   void addClient();
   bool addComputer(const QString &clientName, bool doSilent);
 
@@ -88,6 +88,9 @@ private:
   void save();
   void cancel();
   void loadFromConfig();
+  void setupComputerControls();
+  void selectServer();
+  void refreshComputerControls() const;
   void resetFromSettings();
   void refreshControls();
   void initConnections() const;

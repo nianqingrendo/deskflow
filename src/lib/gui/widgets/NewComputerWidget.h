@@ -7,12 +7,12 @@
 
 #pragma once
 
-#include <QLabel>
+#include <QPushButton>
 
 class QMouseEvent;
 class QWidget;
 
-class NewComputerWidget : public QLabel
+class NewComputerWidget : public QPushButton
 {
   Q_OBJECT
 
@@ -21,4 +21,8 @@ public:
 
 protected:
   void mousePressEvent(QMouseEvent *) override;
+  void mouseMoveEvent(QMouseEvent *) override;
+
+private:
+  QPoint m_dragStart;
 };

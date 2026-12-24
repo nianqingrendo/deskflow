@@ -9,34 +9,96 @@
 #include "ComputerSetupView.h"
 
 #include "ComputerSetupModel.h"
+#include "NewComputerWidget.h"
 #include "dialogs/ComputerSettingsDialog.h"
+#include "gui/desktop/DesktopUi.h"
+#include "gui/desktop/DeviceMap.h"
 
 #include <QDrag>
 #include <QDragEnterEvent>
-#include <QDragMoveEvent>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QMimeData>
-#include <QMouseEvent>
-#include <QResizeEvent>
+#include <QPainter>
+#include <QStyledItemDelegate>
+#include <QTimer>
+
+namespace {
+class ComputerDelegate final : public QStyledItemDelegate
+{
+public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+
+  void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+  {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    const bool isSelected = option.state.testAnyFlags(QStyle::State_Selected | QStyle::State_HasFocus);
+    const bool isActive = isSelected || (option.state & QStyle::State_MouseOver);
+    const auto bounds = option.rect.adjusted(5, 5, -5, -5);
+    QColor accent(0x167cf3);
+    if (isActive) {
+      painter->setPen(QPen(accent, isSelected ? 2 : 1, isSelected ? Qt::SolidLine : Qt::DashLine));
+      accent.setAlpha(isSelected ? 26 : 13);
+      painter->setBrush(accent);
+      painter->drawRoundedRect(bounds, 11, 11);
+    }
+    if (index.data().isValid()) {
+      drawComputer(*painter, bounds, index, option);
+    } else if (isActive) {
+      const auto center = bounds.center();
+      painter->setPen(QPen(QColor(0x167cf3), 2, Qt::SolidLine, Qt::RoundCap));
+      painter->drawLine(center - QPoint(7, 0), center + QPoint(7, 0));
+      painter->drawLine(center - QPoint(0, 7), center + QPoint(0, 7));
+    }
+    painter->restore();
+  }
+
+private:
+  static void drawComputer(
+      QPainter &painter, const QRect &bounds, const QModelIndex &index, const QStyleOptionViewItem &option
+  )
+  {
+    auto font = option.font;
+    font.setWeight(QFont::DemiBold);
+    painter.setFont(font);
+    const QFontMetrics metrics(font);
+    const auto labelHeight = metrics.height() + 6;
+    const bool isServer = index.data(ComputerSetupModel::IsServerRole).toBool();
+    DeviceMap::drawMonitor(painter, bounds.adjusted(8, 6, -8, -labelHeight - 4), isServer);
+
+    const QRect label(bounds.left() + 5, bounds.bottom() - labelHeight, bounds.width() - 10, labelHeight);
+    const auto suffix = isServer ? DesktopUi::text(" · Host", " · 主控") : QString();
+    const auto available = label.width() - metrics.horizontalAdvance(suffix);
+    const auto name = metrics.elidedText(index.data().toString(), Qt::ElideMiddle, available);
+    painter.setPen(option.palette.text().color());
+    painter.drawText(label, Qt::AlignCenter | Qt::TextSingleLine, name + suffix);
+  }
+};
+} // namespace
 
 ComputerSetupView::ComputerSetupView(QWidget *parent) : QTableView(parent)
 {
+  setItemDelegate(new ComputerDelegate(this));
   setDropIndicatorShown(true);
   setDragDropMode(DragDrop);
+  setDragDropOverwriteMode(true);
   setSelectionMode(SingleSelection);
-
-  setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
-  setIconSize(QSize(96, 96));
+  setTabKeyNavigation(false);
+  setMouseTracking(true);
+  setShowGrid(false);
+  setFrameShape(QFrame::NoFrame);
+  setEditTriggers(NoEditTriggers);
+  setHorizontalScrollMode(ScrollPerPixel);
+  setVerticalScrollMode(ScrollPerPixel);
   horizontalHeader()->hide();
   verticalHeader()->hide();
-}
-
-void ComputerSetupView::setModel(QAbstractItemModel *model)
-{
-  QTableView::setModel(model);
-  setTableSize();
+  horizontalHeader()->setMinimumSectionSize(qMax(106, fontMetrics().height() * 6));
+  verticalHeader()->setMinimumSectionSize(qMax(90, fontMetrics().height() * 5));
+  horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+  verticalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+  setAccessibleName(DesktopUi::text("Computer layout", "屏幕布局"));
+  connect(this, &QTableView::doubleClicked, this, &ComputerSetupView::editCurrent);
 }
 
 ComputerSetupModel *ComputerSetupView::model() const
@@ -44,119 +106,152 @@ ComputerSetupModel *ComputerSetupView::model() const
   return qobject_cast<ComputerSetupModel *>(QTableView::model());
 }
 
-void ComputerSetupView::showComputerConfig(int col, int row)
+void ComputerSetupView::paintEvent(QPaintEvent *event)
 {
-  ComputerSettingsDialog dlg(this, &model()->computer(col, row), &model()->m_computers);
-  dlg.exec();
-  Q_EMIT model()->computersChanged();
+  {
+    QPainter painter(viewport());
+    painter.setRenderHint(QPainter::Antialiasing);
+    DeviceMap::drawCanvas(painter, QRectF(viewport()->rect()).adjusted(0.5, 0.5, -0.5, -0.5), palette());
+  }
+  QTableView::paintEvent(event);
 }
 
-void ComputerSetupView::setTableSize()
+void ComputerSetupView::editCurrent()
 {
-  for (int i = 0; i < model()->columnCount(); i++)
-    setColumnWidth(i, width() / model()->columnCount());
-
-  for (int i = 0; i < model()->rowCount(); i++)
-    setRowHeight(i, height() / model()->rowCount());
+  const auto index = currentIndex();
+  if (!index.isValid())
+    return;
+  ComputerSettingsDialog dialog(this, &model()->computer(index), &model()->m_computers);
+  if (dialog.exec() == QDialog::Accepted)
+    model()->notifyCellChanged(index);
 }
 
-void ComputerSetupView::resizeEvent(QResizeEvent *event)
+void ComputerSetupView::removeCurrent()
 {
-  setTableSize();
-  event->ignore();
+  if (model()->removeComputer(currentIndex()))
+    setFocus();
 }
 
-void ComputerSetupView::mouseDoubleClickEvent(QMouseEvent *event)
+QModelIndex ComputerSetupView::destination(Qt::ArrowType direction) const
 {
-  if (event->buttons() & Qt::LeftButton) {
-    int col = columnAt(event->pos().x());
-    int row = rowAt(event->pos().y());
+  const auto current = currentIndex();
+  if (!current.isValid() || !current.data().isValid())
+    return {};
 
-    if (!model()->computer(col, row).isNull()) {
-      showComputerConfig(col, row);
+  const int right = isRightToLeft() ? -1 : 1;
+  switch (direction) {
+  case Qt::LeftArrow:
+    return current.siblingAtColumn(current.column() - right);
+  case Qt::RightArrow:
+    return current.siblingAtColumn(current.column() + right);
+  case Qt::UpArrow:
+    return current.siblingAtRow(current.row() - 1);
+  case Qt::DownArrow:
+    return current.siblingAtRow(current.row() + 1);
+  default:
+    return {};
+  }
+}
+
+bool ComputerSetupView::canMove(Qt::ArrowType direction) const
+{
+  return destination(direction).isValid();
+}
+
+void ComputerSetupView::moveCurrent(Qt::ArrowType direction)
+{
+  const auto target = destination(direction);
+  if (model()->moveComputer(currentIndex(), target)) {
+    setCurrentIndex(target);
+    setFocus();
+  }
+}
+
+void ComputerSetupView::keyPressEvent(QKeyEvent *event)
+{
+  // macOS marks arrow keys as keypad input as well.
+  const auto modifiers = event->modifiers() & ~Qt::KeypadModifier;
+  if (modifiers == Qt::ShiftModifier) {
+    switch (event->key()) {
+    case Qt::Key_Left:
+      return moveCurrent(Qt::LeftArrow);
+    case Qt::Key_Right:
+      return moveCurrent(Qt::RightArrow);
+    case Qt::Key_Up:
+      return moveCurrent(Qt::UpArrow);
+    case Qt::Key_Down:
+      return moveCurrent(Qt::DownArrow);
     }
-  } else
-    event->ignore();
+  }
+
+  if (modifiers == Qt::NoModifier) {
+    switch (event->key()) {
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+      return editCurrent();
+    case Qt::Key_Backspace:
+    case Qt::Key_Delete:
+      return removeCurrent();
+    }
+  }
+  QTableView::keyPressEvent(event);
 }
 
 void ComputerSetupView::dragEnterEvent(QDragEnterEvent *event)
 {
-  // we accept anything that enters us by a drag as long as the
-  // mime type is okay. anything else is dealt with in dragMoveEvent()
-  if (event->mimeData()->hasFormat(ComputerSetupModel::mimeType()))
-    event->accept();
+  if (event->source() == this || qobject_cast<NewComputerWidget *>(event->source()))
+    QTableView::dragEnterEvent(event);
   else
     event->ignore();
 }
 
 void ComputerSetupView::dragMoveEvent(QDragMoveEvent *event)
 {
-  if (event->mimeData()->hasFormat(ComputerSetupModel::mimeType())) {
-    // where does the event come from? myself or someone else?
-    if (event->source() == this) {
-      // myself is ok, but then it must be a move action, never a copy
-      event->setDropAction(Qt::MoveAction);
-      event->accept();
-    } else {
-      const auto &point = event->position().toPoint();
-      int col = columnAt(point.x());
-      int row = rowAt(point.y());
-
-      // a drop from outside is not allowed if there's a computer already there.
-      if (!model()->computer(col, row).isNull())
-        event->ignore();
-      else {
-        event->acceptProposedAction();
-      }
-    }
-  } else
+  const auto target = indexAt(event->position().toPoint());
+  const bool isInternal = event->source() == this;
+  if (!target.isValid() || (isInternal ? target == currentIndex() : target.data().isValid())) {
     event->ignore();
+    return;
+  }
+  QTableView::dragMoveEvent(event);
 }
 
-// this is reimplemented from QAbstractItemView::startDrag()
+void ComputerSetupView::dropEvent(QDropEvent *event)
+{
+  const auto target = indexAt(event->position().toPoint());
+  if (qobject_cast<NewComputerWidget *>(event->source())) {
+    if (!target.isValid() || target.data().isValid()) {
+      event->ignore();
+      return;
+    }
+    setCurrentIndex(target);
+    event->acceptProposedAction();
+    QTimer::singleShot(0, this, &ComputerSetupView::editCurrent);
+    return;
+  }
+  QTableView::dropEvent(event);
+  if (event->isAccepted() && target.isValid())
+    setCurrentIndex(target);
+}
+
 void ComputerSetupView::startDrag(Qt::DropActions)
 {
-  QModelIndexList indexes = selectedIndexes();
-
-  if (indexes.count() != 1)
+  const auto index = currentIndex();
+  if (!index.data().isValid())
     return;
 
-  QMimeData *pData = model()->mimeData(indexes);
-  if (pData == nullptr)
-    return;
+  const QSize size(96, 72);
+  QPixmap preview(size * devicePixelRatioF());
+  preview.setDevicePixelRatio(devicePixelRatioF());
+  preview.fill(Qt::transparent);
+  const QRect bounds(QPoint(), size);
+  QPainter painter(&preview);
+  DeviceMap::drawMonitor(painter, bounds, index.data(ComputerSetupModel::IsServerRole).toBool());
+  painter.end();
 
-  const QPixmap &pixmap = model()->computer(indexes[0]).pixmap();
-  auto *pDrag = new QDrag(this);
-  pDrag->setPixmap(pixmap);
-  pDrag->setMimeData(pData);
-  pDrag->setHotSpot(QPoint(iconSize().width() / 2, iconSize().height() / 2));
-
-  if (pDrag->exec(Qt::MoveAction, Qt::MoveAction) == Qt::MoveAction) {
-    selectionModel()->clear();
-
-    // make sure to only delete the drag source if computerss weren't swapped
-    // see ComputerSetupModel::dropMimeData
-    if (!model()->computer(indexes[0]).swapped())
-      model()->computer(indexes[0]) = Computer();
-    else
-      model()->computer(indexes[0]).setSwapped(false);
-
-    Q_EMIT model()->computersChanged();
-  }
-}
-
-void ComputerSetupView::initViewItemOption(QStyleOptionViewItem *option) const
-{
-  // HACK make a basic widget and init from it
-  auto w = new QWidget();
-  option->initFrom(w);
-  w->deleteLater();
-  delete w;
-
-  option->decorationSize = QSize(96, 96);
-  option->showDecorationSelected = true;
-  option->decorationPosition = QStyleOptionViewItem::Top;
-  option->decorationAlignment = Qt::AlignHCenter | Qt::AlignVCenter;
-  option->displayAlignment = Qt::AlignTop | Qt::AlignHCenter;
-  option->textElideMode = Qt::ElideMiddle;
+  auto *drag = new QDrag(this);
+  drag->setPixmap(preview);
+  drag->setMimeData(model()->mimeData({index}));
+  drag->setHotSpot(bounds.center());
+  drag->exec(Qt::MoveAction, Qt::MoveAction);
 }

@@ -12,22 +12,20 @@
 #include <QMimeData>
 
 #include "ComputerSetupModel.h"
+#include "ComputerSetupView.h"
 
 void RemoveComputerWidget::dragEnterEvent(QDragEnterEvent *event)
 {
-  if (event->mimeData()->hasFormat(ComputerSetupModel::mimeType())) {
-    event->setDropAction(Qt::MoveAction);
-    event->accept();
-  } else
+  if (!qobject_cast<ComputerSetupView *>(event->source()) ||
+      !event->mimeData()->hasFormat(ComputerSetupModel::mimeType())) {
     event->ignore();
+    return;
+  }
+  event->acceptProposedAction();
 }
 
 void RemoveComputerWidget::dropEvent(QDropEvent *event)
 {
-  if (event->mimeData()->hasFormat(ComputerSetupModel::mimeType())) {
-    event->acceptProposedAction();
-    Q_EMIT computerRemoved();
-  } else {
-    event->ignore();
-  }
+  event->acceptProposedAction();
+  click();
 }

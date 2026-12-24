@@ -7,25 +7,22 @@
 
 #pragma once
 
-#include <QLabel>
+#include <QPushButton>
 
 class QWidget;
 class QDragEnterEvent;
 class QDropEvent;
 
-class RemoveComputerWidget : public QLabel
+class RemoveComputerWidget : public QPushButton
 {
   Q_OBJECT
 
 public:
-  explicit RemoveComputerWidget(QWidget *parent) : QLabel(parent)
+  explicit RemoveComputerWidget(QWidget *parent) : QPushButton(parent)
   {
-    // do nothing
+    setAutoDefault(false);
   }
 
   void dragEnterEvent(QDragEnterEvent *event) override;
   void dropEvent(QDropEvent *event) override;
-
-Q_SIGNALS:
-  void computerRemoved();
 };

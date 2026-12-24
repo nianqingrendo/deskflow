@@ -7,13 +7,8 @@
 
 #pragma once
 
-#include <QFlags>
 #include <QTableView>
 
-class QWidget;
-class QMouseEvent;
-class QResizeEvent;
-class QDragEnterEvent;
 class ComputerSetupModel;
 
 class ComputerSetupView : public QTableView
@@ -22,22 +17,20 @@ class ComputerSetupView : public QTableView
 
 public:
   explicit ComputerSetupView(QWidget *parent);
-  void setModel(QAbstractItemModel *model) override;
   ComputerSetupModel *model() const;
-
-private:
-  void showComputerConfig(int col, int row);
+  void editCurrent();
+  void removeCurrent();
+  void moveCurrent(Qt::ArrowType direction);
+  bool canMove(Qt::ArrowType direction) const;
 
 protected:
-  void mouseDoubleClickEvent(QMouseEvent *) override;
-  void setTableSize();
-  void resizeEvent(QResizeEvent *) override;
+  void paintEvent(QPaintEvent *event) override;
+  void keyPressEvent(QKeyEvent *event) override;
   void dragEnterEvent(QDragEnterEvent *event) override;
   void dragMoveEvent(QDragMoveEvent *event) override;
+  void dropEvent(QDropEvent *event) override;
   void startDrag(Qt::DropActions supportedActions) override;
-  void initViewItemOption(QStyleOptionViewItem *option) const override;
-  void scrollTo(const QModelIndex &, ScrollHint) override
-  {
-    // do nothing
-  }
+
+private:
+  QModelIndex destination(Qt::ArrowType direction) const;
 };

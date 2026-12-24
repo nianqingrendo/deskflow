@@ -82,10 +82,14 @@ VersionChecker::parseRelease(const QByteArray &json, const QString &current, con
   const auto latest = QVersionNumber::fromString(version);
   const auto local = QVersionNumber::fromString(current);
   if (latest.segmentCount() != kVersionSegments || latest.toString() != version ||
-      local.segmentCount() != kVersionSegments || local.toString() != current || latest <= local)
+      local.segmentCount() != kVersionSegments || local.toString() != current)
     return {};
 
   Release result;
+  if (latest <= local) {
+    result.hasNoNewerVersion = true;
+    return result;
+  }
   result.version = version;
   if (asset.isEmpty())
     return result;
@@ -131,9 +135,16 @@ void VersionChecker::checkLatest()
     request(QUrl(kUrlUpdateCheck));
 }
 
+void VersionChecker::setPhase(Phase phase)
+{
+  m_phase = phase;
+  Q_EMIT phaseChanged();
+}
+
 void VersionChecker::request(const QUrl &url)
 {
   m_busy = true;
+  setPhase(m_file.isOpen() ? Phase::Downloading : Phase::Checking);
   QNetworkRequest request(url);
   if (url == QUrl(kMacUpdateFeed))
     request.setRawHeader("Accept", "application/vnd.github.raw+json");
@@ -194,10 +205,12 @@ void VersionChecker::replyFinished(QNetworkReply *reply)
                        Settings::value(Settings::Gui::AutoUpdateCheck).toBool();
   if (m_file.isOpen()) {
     if (success && finishPackage()) {
+      setPhase(Phase::Ready);
       Q_EMIT updateReady(m_release.version, m_stagedPath);
     } else {
       m_file.close();
       m_directory.reset();
+      setPhase(Phase::Failed);
       qWarning("更新包下载或校验失败，保留当前版本。");
     }
     return;
@@ -207,14 +220,18 @@ void VersionChecker::replyFinished(QNetworkReply *reply)
   m_metadata.clear();
   if (!success)
     qWarning("无法取得正式发布信息，HTTP 状态码 %d。", status);
-  if (m_release.version.isEmpty())
+  if (m_release.version.isEmpty()) {
+    setPhase(m_release.hasNoNewerVersion ? Phase::NoNewerVersion : Phase::Failed);
     return;
+  }
 
-  if (!m_release.url.isEmpty()) {
-    if (openPackage())
-      request(m_release.url);
-    else
-      qWarning("无法创建更新包暂存文件，保留当前版本。");
+  if (m_release.url.isEmpty()) {
+    setPhase(Phase::Available);
+  } else if (openPackage()) {
+    request(m_release.url);
+  } else {
+    setPhase(Phase::Failed);
+    qWarning("无法创建更新包暂存文件，保留当前版本。");
   }
   Q_EMIT updateFound(m_release.version);
 }

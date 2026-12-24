@@ -10,9 +10,9 @@
 
 #include "common/Constants.h"
 #include "gui/config/Computer.h"
+#include "gui/desktop/DesktopUi.h"
 
 #include <QIODevice>
-#include <QIcon>
 #include <QMimeData>
 
 const QString ComputerSetupModel::m_MimeType = "application/x-deskflow-computer";
@@ -30,6 +30,11 @@ ComputerSetupModel::ComputerSetupModel(ComputerList &computers, int numColumns, 
     m_NumRows = kServerGridHeight;
   }
 
+  ensureCellCount();
+}
+
+void ComputerSetupModel::ensureCellCount()
+{
   const int span = m_NumColumns * m_NumRows;
   if (span > m_computers.size()) {
     qCritical(
@@ -39,27 +44,41 @@ ComputerSetupModel::ComputerSetupModel(ComputerList &computers, int numColumns, 
   }
 }
 
+bool ComputerSetupModel::isCell(const QModelIndex &index) const
+{
+  return index.model() == this && hasIndex(index.row(), index.column());
+}
+
 QVariant ComputerSetupModel::data(const QModelIndex &index, int role) const
 {
-  if (!index.isValid() || index.row() > m_NumRows || index.row() < 0 || index.column() < 0 ||
-      index.column() > m_NumColumns)
-    return QVariant();
+  if (!isCell(index))
+    return {};
 
-  if (computer(index).isNull())
-    return QVariant();
+  const auto &item = computer(index);
+  if (item.isNull()) {
+    if (role == Qt::AccessibleTextRole || role == Qt::ToolTipRole)
+      return DesktopUi::text("Empty. Double-click or press Enter to add a computer.", "空位，双击或按回车添加设备");
+    return {};
+  }
 
   switch (role) {
   case Qt::DecorationRole:
-    return computer(index).pixmap();
+    return item.pixmap();
 
   case Qt::ToolTipRole:
-    return QString(tr("<center>Computer: <b>%1</b></center>"
-                      "<br>Double click to edit settings"
-                      "<br>Drag computer to the trashcan to remove it"))
-        .arg(computer(index).name());
+    return DesktopUi::text(
+               "<b>%1</b><br>Double-click to edit. Drag or use Shift + arrows to move.",
+               "<b>%1</b><br>双击编辑，拖动或按 Shift + 方向键移动"
+    ).arg(item.name().toHtmlEscaped());
+
+  case Qt::AccessibleTextRole:
+    return item.isServer() ? DesktopUi::text("%1, server", "%1，主控电脑").arg(item.name()) : item.name();
+
+  case IsServerRole:
+    return item.isServer();
 
   case Qt::DisplayRole:
-    return computer(index).name();
+    return item.name();
 
   default:
     break;
@@ -69,13 +88,11 @@ QVariant ComputerSetupModel::data(const QModelIndex &index, int role) const
 
 Qt::ItemFlags ComputerSetupModel::flags(const QModelIndex &index) const
 {
-  if (!index.isValid() || index.row() >= m_NumRows || index.column() >= m_NumColumns)
+  if (!isCell(index))
     return Qt::NoItemFlags;
 
-  if (!computer(index).isNull())
-    return Qt::ItemIsEnabled | Qt::ItemIsDragEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled;
-
-  return Qt::ItemIsDropEnabled;
+  const auto common = Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled;
+  return computer(index).isNull() ? common : common | Qt::ItemIsDragEnabled;
 }
 
 Qt::DropActions ComputerSetupModel::supportedDropActions() const
@@ -96,7 +113,7 @@ QMimeData *ComputerSetupModel::mimeData(const QModelIndexList &indexes) const
   QDataStream stream(&encodedData, QIODevice::WriteOnly);
 
   for (const QModelIndex &index : indexes) {
-    if (index.isValid())
+    if (isCell(index) && !computer(index).isNull())
       stream << index.column() << index.row() << computer(index);
   }
 
@@ -112,10 +129,10 @@ bool ComputerSetupModel::dropMimeData(
   if (action == Qt::IgnoreAction)
     return true;
 
-  if (!data->hasFormat(m_MimeType))
+  if (!data || !data->hasFormat(m_MimeType))
     return false;
 
-  if (!parent.isValid() || row != -1 || column != -1)
+  if (!isCell(parent) || row != -1 || column != -1)
     return false;
 
   QByteArray encodedData = data->data(m_MimeType);
@@ -124,37 +141,61 @@ bool ComputerSetupModel::dropMimeData(
   int sourceColumn = -1;
   int sourceRow = -1;
 
-  stream >> sourceColumn;
-  stream >> sourceRow;
-
-  const auto pColumn = parent.column();
-  const auto pRow = parent.row();
-
-  // don't drop computer onto itself
-  if (sourceColumn == pColumn && sourceRow == pRow)
+  stream >> sourceColumn >> sourceRow;
+  if (stream.status() != QDataStream::Ok)
     return false;
 
+  if (sourceRow != -1 || sourceColumn != -1)
+    return action == Qt::MoveAction && moveComputer(index(sourceRow, sourceColumn), parent);
+
+  if (action != Qt::CopyAction || !computer(parent).isNull())
+    return false;
   Computer droppedComputer;
   stream >> droppedComputer;
+  if (stream.status() != QDataStream::Ok || droppedComputer.isNull() || droppedComputer.isServer())
+    return false;
 
-  if (auto oldComputer = Computer(computer(pColumn, pRow));
-      !oldComputer.isNull() && sourceColumn != -1 && sourceRow != -1) {
-    // mark the computer so it isn't deleted after the dragndrop succeeded
-    // see ComputerSetupView::startDrag()
-    oldComputer.setSwapped(true);
-    computer(sourceColumn, sourceRow) = oldComputer;
-  }
-
-  computer(pColumn, pRow) = droppedComputer;
-
-  Q_EMIT computersChanged();
-
+  computer(parent) = droppedComputer;
+  notifyCellChanged(parent);
   return true;
 }
 
-void ComputerSetupModel::addComputer(const Computer &newComputer)
+bool ComputerSetupModel::moveComputer(const QModelIndex &from, const QModelIndex &to)
 {
+  if (!isCell(from) || !isCell(to) || from == to || computer(from).isNull())
+    return false;
+
+  std::swap(computer(from), computer(to));
+  Q_EMIT dataChanged(from, from);
+  notifyCellChanged(to);
+  return true;
+}
+
+bool ComputerSetupModel::removeComputer(const QModelIndex &index)
+{
+  if (!isCell(index) || computer(index).isNull() || computer(index).isServer())
+    return false;
+
+  computer(index) = Computer();
+  notifyCellChanged(index);
+  return true;
+}
+
+QModelIndex ComputerSetupModel::addComputer(const Computer &newComputer)
+{
+  if (newComputer.isNull() || isFull())
+    return {};
+
   m_computers.addComputerByPriority(newComputer);
+  const auto offset = m_computers.indexOf(newComputer);
+  const auto cell = index(offset / m_NumColumns, offset % m_NumColumns);
+  notifyCellChanged(cell);
+  return cell;
+}
+
+void ComputerSetupModel::notifyCellChanged(const QModelIndex &index)
+{
+  Q_EMIT dataChanged(index, index);
   Q_EMIT computersChanged();
 }
 

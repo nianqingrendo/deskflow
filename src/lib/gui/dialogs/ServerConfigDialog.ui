@@ -45,105 +45,40 @@
           <number>6</number>
          </property>
          <item>
-          <widget class="RemoveComputerWidget" name="lblRemoveComputer">
+          <widget class="QLabel" name="lblComputerCount">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+             <horstretch>1</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="NewComputerWidget" name="btnNewComputer">
+           <property name="toolTip">
+            <string>Drag to the grid to add a new computer.</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnEditComputer">
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="RemoveComputerWidget" name="btnRemoveComputer">
            <property name="acceptDrops">
             <bool>true</bool>
            </property>
            <property name="toolTip">
             <string>Drag a computer from the grid to the trashcan to remove it.</string>
            </property>
-           <property name="frameShape">
-            <enum>QFrame::Shape::StyledPanel</enum>
-           </property>
-           <property name="frameShadow">
-            <enum>QFrame::Shadow::Raised</enum>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <spacer name="horizontalSpacer_21">
-           <property name="orientation">
-            <enum>Qt::Orientation::Horizontal</enum>
-           </property>
-           <property name="sizeHint" stdset="0">
-            <size>
-             <width>40</width>
-             <height>20</height>
-            </size>
-           </property>
-          </spacer>
-         </item>
-         <item>
-          <widget class="QLabel" name="label_2">
-           <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-             <horstretch>1</horstretch>
-             <verstretch>0</verstretch>
-            </sizepolicy>
-           </property>
-           <property name="maximumSize">
-            <size>
-             <width>310</width>
-             <height>16777215</height>
-            </size>
-           </property>
-           <property name="text">
-            <string>Configure the layout of your computer displays by dragging to where you want.</string>
-           </property>
-           <property name="alignment">
-            <set>Qt::AlignmentFlag::AlignCenter</set>
-           </property>
-           <property name="wordWrap">
-            <bool>true</bool>
-           </property>
-           <property name="indent">
-            <number>-1</number>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <spacer name="horizontalSpacer_22">
-           <property name="orientation">
-            <enum>Qt::Orientation::Horizontal</enum>
-           </property>
-           <property name="sizeHint" stdset="0">
-            <size>
-             <width>40</width>
-             <height>20</height>
-            </size>
-           </property>
-          </spacer>
-         </item>
-         <item>
-          <widget class="NewComputerWidget" name="lblNewComputer">
-           <property name="toolTip">
-            <string>Drag to the grid to add a new computer.</string>
-           </property>
-           <property name="frameShape">
-            <enum>QFrame::Shape::StyledPanel</enum>
-           </property>
-           <property name="frameShadow">
-            <enum>QFrame::Shadow::Raised</enum>
-           </property>
           </widget>
          </item>
         </layout>
-       </item>
-       <item>
-        <spacer name="verticalSpacer">
-         <property name="orientation">
-          <enum>Qt::Orientation::Vertical</enum>
-         </property>
-         <property name="sizeType">
-          <enum>QSizePolicy::Policy::Fixed</enum>
-         </property>
-         <property name="sizeHint" stdset="0">
-          <size>
-           <width>20</width>
-           <height>10</height>
-          </size>
-         </property>
-        </spacer>
        </item>
        <item>
         <widget class="ComputerSetupView" name="computerSetupView">
@@ -160,6 +95,51 @@
           <bool>false</bool>
          </property>
         </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="layoutPlacement">
+         <item>
+          <widget class="QLabel" name="lblPlacement">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+             <horstretch>1</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QToolButton" name="btnMoveLeft">
+           <property name="arrowType">
+            <enum>Qt::ArrowType::LeftArrow</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QToolButton" name="btnMoveRight">
+           <property name="arrowType">
+            <enum>Qt::ArrowType::RightArrow</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QToolButton" name="btnMoveUp">
+           <property name="arrowType">
+            <enum>Qt::ArrowType::UpArrow</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QToolButton" name="btnMoveDown">
+           <property name="arrowType">
+            <enum>Qt::ArrowType::DownArrow</enum>
+           </property>
+          </widget>
+         </item>
+        </layout>
        </item>
       </layout>
      </widget>
@@ -892,17 +872,24 @@ Enabling this setting will disable the server config GUI.</string>
   </customwidget>
   <customwidget>
    <class>RemoveComputerWidget</class>
-   <extends>QLabel</extends>
+   <extends>QPushButton</extends>
    <header>widgets/RemoveComputerWidget.h</header>
   </customwidget>
   <customwidget>
    <class>NewComputerWidget</class>
-   <extends>QLabel</extends>
+   <extends>QPushButton</extends>
    <header>widgets/NewComputerWidget.h</header>
   </customwidget>
  </customwidgets>
  <tabstops>
+  <tabstop>btnNewComputer</tabstop>
+  <tabstop>btnEditComputer</tabstop>
+  <tabstop>btnRemoveComputer</tabstop>
   <tabstop>computerSetupView</tabstop>
+  <tabstop>btnMoveLeft</tabstop>
+  <tabstop>btnMoveRight</tabstop>
+  <tabstop>btnMoveUp</tabstop>
+  <tabstop>btnMoveDown</tabstop>
   <tabstop>listHotkeys</tabstop>
   <tabstop>btnNewHotkey</tabstop>
   <tabstop>btnEditHotkey</tabstop>

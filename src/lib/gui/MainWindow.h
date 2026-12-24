@@ -30,6 +30,7 @@ class QMenu;
 class QLocalServer;
 
 class DeskflowApplication;
+class DesktopShell;
 class LogDock;
 class StatusBar;
 
@@ -129,10 +130,16 @@ private:
   void updateFingerprintButton();
   void updateComputerName();
   void saveSettings() const;
-  void showConfigureServer(const QString &message);
+  void showConfigureServer(const QString &message, const QString &selectedComputer = {});
   void showConfigureClient();
   void restoreWindow();
+  void setupActions();
+  void connectUpdateActions();
   void setupControls();
+  void prepareConnectionForm();
+  void setupDesktop();
+  void syncDesktop();
+  void updateDesktopStatus();
   void showFirstConnectedMessage();
   void updateStatus();
   void showAndActivate();
@@ -176,7 +183,8 @@ private:
   QSet<QString> m_ignoredClients;
   bool m_newClientPromptShowing = false;
   bool m_serverConfigDialogVisible = false;
-  QSize m_expandedSize = QSize();
+  DesktopShell *m_desktop = nullptr;
+  QStringList m_connectedClients;
   QStringList m_checkedClients;
   QStringList m_checkedServers;
   QSystemTrayIcon *m_trayIcon = nullptr;

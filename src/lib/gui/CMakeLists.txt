@@ -26,6 +26,21 @@ add_library(${target} STATIC
   MainWindow.cpp
   MainWindow.h
   MainWindow.ui
+  MainWindowDesktop.cpp
+  desktop/DesktopShell.cpp
+  desktop/DesktopShell.h
+  desktop/DesktopSidebar.cpp
+  desktop/DeviceTopology.cpp
+  desktop/DeviceTopology.h
+  desktop/DesktopStyle.cpp
+  desktop/DesktopUi.cpp
+  desktop/DesktopUi.h
+  desktop/DeviceMap.cpp
+  desktop/DeviceMap.h
+  desktop/PreferencePages.cpp
+  desktop/PreferencePages.h
+  desktop/UpdatePage.cpp
+  desktop/UpdatePage.h
   Messages.cpp
   Messages.h
   SharedFolder.h
